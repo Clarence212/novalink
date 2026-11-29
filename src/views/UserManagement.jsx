@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive, CheckCircle, Clock3, Edit2, Eraser, History, KeyRound, LockOpen, MailCheck,
-  RotateCcw, Search, ShieldAlert, UserCheck, UserPlus, UserX, X, XCircle,
+  RotateCcw, Search, ShieldAlert, Trash2, UserCheck, UserPlus, UserX, X, XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ConfirmDialog, EmptyState } from '../components/ui/Primitives';
@@ -107,7 +107,7 @@ const historyDetail = (entry) => {
 const ActionButton = ({ children, className = '', ...props }) => (
   <button
     type="button"
-    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-white text-[10px] font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${className}`}
+    className={`account-action-button flex min-h-11 w-full items-center justify-start gap-2 rounded-lg px-3 py-2 text-left text-sm font-bold leading-5 text-white transition disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
     {...props}
   >
     {children}
@@ -118,7 +118,8 @@ export const UserManagement = () => {
   const {
     users = [], homeowners = [], currentUser = null, createUserAccount, approveUser, rejectUser,
     deactivateUser, reactivateUser, editUser, unlockUser, forceUserPasswordReset,
-    resendUserVerification, archiveUser, anonymizeUser, accountLifecycleReady,
+    resendUserVerification, anonymizeUser, deleteUserPermanently,
+    accountLifecycleReady, accountPermanentDeleteReady,
   } = useApp();
   const safeUsers = Array.isArray(users) ? users : [];
   const safeHomeowners = Array.isArray(homeowners) ? homeowners : [];
@@ -134,6 +135,8 @@ export const UserManagement = () => {
   const [confirmationReason, setConfirmationReason] = useState('');
   const [anonymizingUser, setAnonymizingUser] = useState(null);
   const [anonymizeEmail, setAnonymizeEmail] = useState('');
+  const [removingUser, setRemovingUser] = useState(null);
+  const [removeConfirmEmail, setRemoveConfirmEmail] = useState('');
   const [newUserData, setNewUserData] = useState({
     fullName: '', email: '', password: '', role: 'admin', homeownerId: '',
   });
@@ -189,6 +192,16 @@ export const UserManagement = () => {
     if (!confirmation) return;
     const result = await withBusy(confirmation.key, () => confirmation.operation(confirmationReason.trim()));
     if (result?.success) setConfirmation(null);
+  };
+
+  const handlePermanentRemoval = async (event) => {
+    event.preventDefault();
+    if (!removingUser || removeConfirmEmail.trim().toLowerCase() !== removingUser.email.toLowerCase()) return;
+    const result = await withBusy(`delete-${removingUser.id}`, () => deleteUserPermanently(removingUser.id, removeConfirmEmail.trim()));
+    if (result.success) {
+      setRemovingUser(null);
+      setRemoveConfirmEmail('');
+    }
   };
 
   const filtered = useMemo(() => safeUsers.filter((user) => {
@@ -256,6 +269,7 @@ export const UserManagement = () => {
       </div>
 
       <div className="bg-slate-800 border border-slate-700 rounded-2xl overflow-hidden overflow-x-auto">
+        {!accountPermanentDeleteReady && <p className="border-b border-amber-700/50 bg-amber-950/20 px-5 py-3 text-xs text-amber-200">Permanent account removal requires database migration 011. Apply <code>backend/migrations/011_permanent_account_removal.sql</code> to enable it. Blocking remains available.</p>}
         <table data-responsive-table="true" className="w-full text-xs min-w-[1080px]">
           <thead><tr className="text-left text-[10px] text-slate-500 uppercase tracking-wider border-b border-slate-700"><th className="px-5 py-3">Account</th><th className="px-5 py-3">Access</th><th className="px-5 py-3">Security</th><th className="px-5 py-3">Recent activity</th><th className="px-5 py-3">Actions</th></tr></thead>
           <tbody className="divide-y divide-slate-700/50">
@@ -271,14 +285,19 @@ export const UserManagement = () => {
                   <td data-label="Security" className="px-5 py-4 space-y-1.5"><p className={user.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>{user.emailVerified ? 'Email verified' : 'Email verification required'}</p>{locked ? <p className="text-red-400">Locked until {formatDateTime(user.lockedUntil)}</p> : <p className="text-slate-500">Failed attempts: {user.failedLoginAttempts || 0}</p>}{user.forcePasswordChange && <p className="text-amber-400">Password change required</p>}</td>
                   <td data-label="Recent activity" className="px-5 py-4 text-slate-400 space-y-1.5"><p>Last login: {formatDateTime(user.lastLoginAt)}</p><p>Created: {formatDateTime(user.createdAt)}</p></td>
                   <td data-label="Actions" className="px-5 py-4">
-                    <div className="flex gap-1.5 flex-wrap max-w-[360px]">
+                    <div className="account-actions grid min-w-[340px] max-w-[460px] grid-cols-2 gap-2">
                       {user.status === 'pending' && <><ActionButton disabled={rowBusy} onClick={() => withBusy(`approve-${user.id}`, () => approveUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Approve</ActionButton><ActionButton disabled={rowBusy} onClick={() => requestConfirmation({ key: `reject-${user.id}`, title: `Reject ${user.fullName}?`, description: 'This account will not be able to sign in or complete registration.', impact: 'The decision is reversible by reactivating the account, and the reason is recorded in its audit history.', confirmLabel: 'Reject account', requireReason: true, operation: (reason) => rejectUser(user.id, reason) })} className="bg-red-600/70 hover:bg-red-600"><XCircle className="w-3 h-3" /> Reject</ActionButton></>}
-                      {user.status !== 'archived' && user.role === 'resident' && <ActionButton disabled={rowBusy} onClick={() => handleEditOpen(user, suggestedHousehold?.id || '')} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> {user.homeownerId ? 'Change address link' : suggestedHousehold ? 'Review address match' : 'Link address'}</ActionButton>}
+                      {user.status !== 'archived' && user.role === 'resident' && <ActionButton disabled={rowBusy} onClick={() => handleEditOpen(user, suggestedHousehold?.id || '')} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> {user.homeownerId ? 'Change address link' : user.requestedAddress ? 'Review address request' : suggestedHousehold ? 'Review address match' : 'Link address'}</ActionButton>}
                       {user.status !== 'archived' && <ActionButton disabled={rowBusy} onClick={() => handleEditOpen(user)} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> Edit</ActionButton>}
-                      {user.status === 'active' && user.id !== currentUser?.id && <ActionButton disabled={rowBusy} onClick={() => requestConfirmation({ key: `deactivate-${user.id}`, title: `Deactivate ${user.fullName}?`, description: 'The account will lose access immediately.', impact: 'Existing records remain intact. An administrator can reactivate the account later.', confirmLabel: 'Deactivate account', requireReason: true, operation: (reason) => deactivateUser(user.id, reason) })} className="bg-slate-600 hover:bg-slate-500"><UserX className="w-3 h-3" /> Deactivate</ActionButton>}
+                      {user.status === 'active' && user.id !== currentUser?.id && <ActionButton disabled={rowBusy} onClick={() => requestConfirmation({ key: `deactivate-${user.id}`, title: `Block ${user.fullName}'s account?`, description: 'This temporarily prevents sign-in. The account and its household link remain in the system.', impact: 'You can reactivate this account later. Choose Remove account to archive it instead.', confirmLabel: 'Block account', requireReason: true, operation: (reason) => deactivateUser(user.id, reason) })} className="bg-slate-600 text-slate-900 hover:bg-slate-500"><UserX className="h-4 w-4 shrink-0" /> Block account</ActionButton>}
                       {(user.status === 'inactive' || user.status === 'rejected') && <ActionButton disabled={rowBusy} onClick={() => withBusy(`reactivate-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><UserCheck className="w-3 h-3" /> Reactivate</ActionButton>}
                       {user.status === 'archived' && !user.anonymizedAt && <ActionButton disabled={rowBusy} onClick={() => withBusy(`restore-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><RotateCcw className="w-3 h-3" /> Restore</ActionButton>}
-                      {accountLifecycleReady && user.status !== 'archived' && user.id !== currentUser?.id && <ActionButton disabled={rowBusy} onClick={() => requestConfirmation({ key: `archive-${user.id}`, title: `Archive ${user.fullName}?`, description: 'The account will lose access and any household link will be removed.', impact: 'Operational records and audit history remain. The account can be restored later until its personal data is anonymized.', confirmLabel: 'Archive account', requireReason: true, operation: (reason) => archiveUser(user.id, reason) })} className="bg-violet-700 hover:bg-violet-600"><Archive className="w-3 h-3" /> Archive</ActionButton>}
+                      {user.id !== currentUser?.id && <ActionButton
+                        disabled={!accountPermanentDeleteReady || rowBusy}
+                        title={!accountPermanentDeleteReady ? 'Apply database migration 011 to enable permanent account removal.' : 'Permanently delete this account.'}
+                        onClick={() => { setRemovingUser(user); setRemoveConfirmEmail(''); }}
+                        className="bg-red-700 hover:bg-red-600 disabled:bg-slate-200 disabled:text-slate-500"
+                      ><Trash2 className="h-4 w-4 shrink-0" /> Remove account</ActionButton>}
                       {accountLifecycleReady && user.status === 'archived' && !user.anonymizedAt && <ActionButton disabled={rowBusy} onClick={() => { setAnonymizingUser(user); setAnonymizeEmail(''); }} className="bg-red-800 hover:bg-red-700"><Eraser className="w-3 h-3" /> Anonymize</ActionButton>}
                       {!user.emailVerified && user.status !== 'archived' && <ActionButton disabled={rowBusy} onClick={() => withBusy(`verify-${user.id}`, () => resendUserVerification(user.id))} className="bg-sky-600/70 hover:bg-sky-600"><MailCheck className="w-3 h-3" /> Resend verification</ActionButton>}
                       {(locked || user.failedLoginAttempts > 0) && <ActionButton disabled={rowBusy} onClick={() => withBusy(`unlock-${user.id}`, () => unlockUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><LockOpen className="w-3 h-3" /> Unlock</ActionButton>}
@@ -348,6 +367,26 @@ export const UserManagement = () => {
             <div className="mt-4 rounded-xl border border-red-900/60 bg-red-950/30 p-3 text-sm leading-5 text-red-200"><strong>This cannot be reversed.</strong> Restoring this account will no longer be possible.</div>
             <label className="mt-5 block text-sm font-bold text-slate-300">Type <span className="text-slate-100">{anonymizingUser.email}</span> to confirm<input type="email" autoFocus value={anonymizeEmail} onChange={(event) => setAnonymizeEmail(event.target.value)} className="ui-input mt-2" placeholder="Account email" /></label>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setAnonymizingUser(null)} disabled={busyAction === `anonymize-${anonymizingUser.id}`} className="ui-button border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700">Cancel</button><button type="button" disabled={anonymizeEmail.trim().toLowerCase() !== anonymizingUser.email.toLowerCase() || busyAction === `anonymize-${anonymizingUser.id}`} onClick={async () => { const result = await withBusy(`anonymize-${anonymizingUser.id}`, () => anonymizeUser(anonymizingUser.id, anonymizeEmail.trim())); if (result.success) setAnonymizingUser(null); }} className="ui-button bg-red-600 text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-500">{busyAction === `anonymize-${anonymizingUser.id}` ? 'Anonymizing…' : 'Anonymize permanently'}</button></div>
+          </section>
+        </div>
+      )}
+      {removingUser && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm">
+          <section className="w-full max-w-lg rounded-3xl border border-red-300 bg-white p-6 text-slate-900 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="remove-account-title">
+            <div className="flex items-start gap-4">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-100 text-red-700"><Trash2 className="h-5 w-5" /></span>
+              <div className="min-w-0"><h2 id="remove-account-title" className="text-lg font-bold text-slate-950">Permanently delete this account?</h2><p className="mt-1 text-sm leading-5 text-slate-700">This cannot be undone. The account, sign-in details, notifications, and account-specific audit history will be deleted.</p></div>
+            </div>
+            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-950"><strong>Household records are preserved.</strong> Dues, payments, vehicles, concerns, and other association records remain, with this account’s identifying link removed.</div>
+            <form onSubmit={handlePermanentRemoval}>
+              <label className="mt-5 block text-sm font-bold text-slate-800">Type <span className="text-red-700">{removingUser.email}</span> to confirm
+                <input type="email" autoFocus autoComplete="off" required value={removeConfirmEmail} onChange={(event) => setRemoveConfirmEmail(event.target.value)} className="mt-2 block w-full rounded-xl border border-slate-400 bg-white px-4 py-3 text-base text-slate-950 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20" placeholder="Account email" />
+              </label>
+              <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" onClick={() => { setRemovingUser(null); setRemoveConfirmEmail(''); }} disabled={busyAction === `delete-${removingUser.id}`} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={removeConfirmEmail.trim().toLowerCase() !== removingUser.email.toLowerCase() || busyAction === `delete-${removingUser.id}`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{busyAction === `delete-${removingUser.id}` ? 'Deleting account…' : 'Permanently delete account'}</button>
+              </div>
+            </form>
           </section>
         </div>
       )}

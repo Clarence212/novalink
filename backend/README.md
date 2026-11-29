@@ -49,6 +49,16 @@ MYSQL_LOGIN_PATH=novalink-admin DB_NAME=novalink_db BACKUP_DIR=/var/backups/nova
 
 The runner creates and verifies a compressed database dump before applying pending numbered SQL migrations. The application also detects whether the visitor-pass table is ready: existing visitor entry and checkout remain available before migration, while pass creation and redemption stay disabled with an explicit readiness message.
 
+### Reservation deposit upgrade
+
+Apply pending migrations with the same backup-first runner. Migration `006_reservation_deposits_and_cancellations.sql` adds reservation payment-proof metadata and cancellation reasons. New databases start with a PHP 500 deposit; an administrator can change the amount in Payment QR settings. Existing reservations remain unchanged.
+
+Migration `007_reservation_time_ranges.sql` adds exact start/end times and converts existing standard reservation slots. New reservations use the configured facility window and include one hour of unavailable time before and after each booking.
+
+Migrations `008_facility_images.sql` and `009_facility_image_position.sql` add facility image upload and crop-position fields used by the administrator preview and booking cards.
+
+Migration `010_reservation_refunds.sql` requires administrators to record the full down-payment refund reference and screenshot before declining a pending reservation. The transfer is made through the configured payment service outside NovaLink.
+
 ## Create the first administrator
 
 There is no seeded account. Run this on the server after importing the schema:

@@ -88,7 +88,7 @@ function configure_http_headers(): void
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: no-referrer');
-    header("Permissions-Policy: camera=(), microphone=(), geolocation=()");
+    header("Permissions-Policy: camera=(self), microphone=(), geolocation=()");
     header('X-Request-ID: ' . request_id());
 
     $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
@@ -296,7 +296,8 @@ function session_user(PDO $pdo): ?array
 
     $statement = $pdo->prepare(
         "SELECT u.user_id AS id, r.role_name AS role, u.full_name AS fullName,
-                u.email, u.account_status AS status, u.email_verified AS emailVerified,
+                u.email, u.requested_address AS requestedAddress,
+                u.account_status AS status, u.email_verified AS emailVerified,
                 u.force_password_change AS forcePasswordChange,
                 h.homeowner_id AS homeownerId
          FROM users u

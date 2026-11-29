@@ -118,12 +118,17 @@ export const ConfirmDialog = ({ open, title, description, impact, confirmLabel =
   const descriptionId = useId();
   const cancelRef = useRef(null);
   const dialogRef = useRef(null);
+  const onCancelRef = useRef(onCancel);
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   useEffect(() => {
     if (!open) return undefined;
     cancelRef.current?.focus();
     const onKeyDown = (event) => {
-      if (event.key === 'Escape' && !busy) onCancel?.();
+      if (event.key === 'Escape' && !busy) onCancelRef.current?.();
       if (event.key === 'Tab') {
         const focusable = [...(dialogRef.current?.querySelectorAll('button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]') || [])];
         if (!focusable.length) return;
@@ -135,7 +140,7 @@ export const ConfirmDialog = ({ open, title, description, impact, confirmLabel =
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [busy, onCancel, open]);
+  }, [busy, open]);
 
   if (!open) return null;
   const blocked = busy || (requireReason && reason.trim().length < 3);

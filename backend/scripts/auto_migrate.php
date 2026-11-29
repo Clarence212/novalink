@@ -21,15 +21,15 @@ $requirements = [
     'homeowner_supporting_files' => ['file_id', 'homeowner_id', 'original_name', 'stored_name', 'mime_type', 'file_size', 'uploaded_by_user_id', 'uploaded_at'],
     'vehicles' => ['vehicle_id', 'homeowner_id', 'submitted_by_user_id', 'reviewed_by_user_id', 'vehicle_type', 'make_model', 'plate_number', 'color', 'approval_status', 'reviewed_at', 'created_at', 'updated_at'],
     'vehicle_sticker_renewals' => ['renewal_id', 'vehicle_id', 'homeowner_id', 'requested_by_user_id', 'reviewed_by_user_id', 'renewal_period', 'status', 'sticker_number', 'requested_at', 'reviewed_at'],
-    'facilities' => ['facility_id', 'name', 'description', 'capacity', 'rate_label', 'guest_bookable', 'is_active', 'created_at', 'updated_at'],
+    'facilities' => ['facility_id', 'name', 'description', 'capacity', 'rate_label', 'image_path', 'image_position_y', 'guest_bookable', 'is_active', 'created_at', 'updated_at'],
     'guest_profiles' => ['guest_id', 'full_name', 'email', 'contact_number', 'email_verified_at', 'created_at'],
-    'facility_reservations' => ['reservation_id', 'facility_id', 'homeowner_id', 'guest_id', 'requester_type', 'requester_name', 'requester_email', 'reservation_date', 'time_slot', 'purpose', 'status', 'reviewed_by_user_id', 'reviewed_at', 'created_at', 'updated_at'],
+    'facility_reservations' => ['reservation_id', 'facility_id', 'homeowner_id', 'guest_id', 'requester_type', 'requester_name', 'requester_email', 'reservation_date', 'time_slot', 'start_time', 'end_time', 'purpose', 'deposit_amount', 'payment_reference', 'proof_stored_name', 'proof_original_name', 'proof_mime_type', 'proof_file_size', 'cancellation_reason', 'refund_reference', 'refund_stored_name', 'refund_original_name', 'refund_mime_type', 'refund_file_size', 'status', 'reviewed_by_user_id', 'reviewed_at', 'created_at', 'updated_at'],
     'dues' => ['dues_id', 'homeowner_id', 'billing_month', 'amount_due', 'penalty_amount', 'due_date', 'status', 'created_at', 'updated_at'],
     'payments' => ['payment_id', 'homeowner_id', 'submitted_by_user_id', 'validated_by_user_id', 'amount_paid', 'unallocated_amount', 'payment_reference', 'proof_stored_name', 'proof_original_name', 'proof_mime_type', 'proof_file_size', 'validation_status', 'payment_date', 'validated_at', 'created_at'],
     'payment_allocations' => ['allocation_id', 'payment_id', 'dues_id', 'amount_applied', 'created_at'],
     'payment_qr_codes' => ['qr_code_id', 'provider', 'account_name', 'account_number', 'qr_image_path', 'is_active', 'created_by_user_id', 'created_at', 'updated_at'],
     'access_restrictions' => ['restriction_id', 'homeowner_id', 'reason', 'restriction_status', 'restricted_at', 'lifted_at', 'created_by_user_id'],
-    'visitor_logs' => ['visitor_log_id', 'visitor_name', 'contact_number', 'purpose', 'destination_address', 'vehicle_plate', 'entry_time', 'exit_time', 'recorded_by_user_id', 'updated_by_user_id'],
+    'visitor_logs' => ['visitor_log_id', 'visitor_name', 'contact_number', 'purpose', 'destination_address', 'vehicle_plate', 'identity_document_type', 'identity_document_number', 'identity_address', 'entry_time', 'exit_time', 'recorded_by_user_id', 'updated_by_user_id'],
     'concerns' => ['concern_id', 'homeowner_id', 'submitted_by_user_id', 'responded_by_user_id', 'concern_type', 'subject', 'description', 'status', 'admin_response', 'submitted_at', 'responded_at', 'updated_at'],
     'announcements' => ['announcement_id', 'posted_by_user_id', 'title', 'content', 'priority', 'status', 'published_at', 'created_at', 'updated_at'],
     'notifications' => ['notification_id', 'recipient_user_id', 'recipient_email', 'recipient_name', 'notification_type', 'notification_category', 'subject', 'message_text', 'delivery_status', 'in_app_visible', 'read_at', 'retry_count', 'last_attempt_at', 'provider_message_id', 'failure_reason', 'sent_at', 'created_at'],
@@ -95,6 +95,34 @@ try {
         $migration->execute(['005_enterprise_notifications_lifecycle']);
         if ((int) $migration->fetchColumn() !== 1) {
             $errors[] = 'missing schema migration 005_enterprise_notifications_lifecycle';
+        }
+        $migration->execute(['006_reservation_deposits_and_cancellations']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 006_reservation_deposits_and_cancellations';
+        }
+        $migration->execute(['007_reservation_time_ranges']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 007_reservation_time_ranges';
+        }
+        $migration->execute(['008_facility_images']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 008_facility_images';
+        }
+        $migration->execute(['009_facility_image_position']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 009_facility_image_position';
+        }
+        $migration->execute(['010_reservation_refunds']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 010_reservation_refunds';
+        }
+        $migration->execute(['011_permanent_account_removal']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 011_permanent_account_removal';
+        }
+        $migration->execute(['012_visitor_qr_id_checkin']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 012_visitor_qr_id_checkin';
         }
     }
 

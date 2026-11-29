@@ -7,6 +7,267 @@
   text-rendering: optimizeLegibility;
 }
 
+/* Guest booking uses a calm, high-contrast palette and larger controls. */
+.guest-portal {
+  color: #253247;
+  background: #f1f4f8;
+  color-scheme: light;
+  font-family: "Segoe UI", Verdana, Arial, sans-serif;
+  font-size: 1.125rem;
+}
+
+.guest-portal p { line-height: 1.6; }
+.guest-portal label { line-height: 1.45; }
+.guest-portal input,
+.guest-portal select,
+.guest-portal textarea {
+  font-family: inherit;
+  font-size: 1.125rem !important;
+  color: #253247 !important;
+  background-color: #ffffff !important;
+  border-color: #b9c6d6 !important;
+}
+.guest-portal input:focus,
+.guest-portal select:focus,
+.guest-portal textarea:focus { border-color: #214ed8 !important; }
+.guest-portal input::placeholder,
+.guest-portal textarea::placeholder { color: #64748b !important; opacity: 1; }
+.guest-portal input:not([type="checkbox"]),
+.guest-portal select { min-height: 3.5rem; }
+.guest-portal textarea { min-height: 8rem; }
+.guest-portal button { font-family: inherit; }
+.guest-portal *:focus-visible { outline-color: #214ed8; }
+
+.guest-portal .bg-slate-50 { background-color: #f1f4f8 !important; }
+.guest-portal .bg-slate-100 { background-color: #e7edf4 !important; }
+.guest-portal .bg-white { background-color: #ffffff !important; }
+.guest-portal .bg-blue-50 { background-color: #edf2ff !important; }
+.guest-portal .bg-blue-100 { background-color: #dce6ff !important; }
+.guest-portal .bg-blue-500,
+.guest-portal .bg-blue-600,
+.guest-portal .bg-blue-700 { background-color: #214ed8 !important; }
+.guest-portal .bg-blue-800 { background-color: #193ca8 !important; }
+.guest-portal .border-slate-200 { border-color: #c8d2df !important; }
+.guest-portal .border-slate-300 { border-color: #b9c6d6 !important; }
+.guest-portal .border-blue-100,
+.guest-portal .border-blue-200 { border-color: #bdcdef !important; }
+.guest-portal .text-blue-500,
+.guest-portal .text-blue-600,
+.guest-portal .text-blue-700,
+.guest-portal .text-blue-800,
+.guest-portal .text-blue-900 { color: #2147b4 !important; }
+.guest-portal .text-slate-400,
+.guest-portal .text-slate-500 { color: #526176 !important; }
+.guest-portal .text-slate-300 { color: #718096 !important; }
+.guest-portal .text-slate-600 { color: #334155 !important; }
+.guest-portal .text-blue-300,
+.guest-portal .text-blue-400 { color: #2147b4 !important; }
+
+.guest-portal > footer .text-white { color: #f8fafc !important; }
+.guest-portal > footer .text-slate-400 { color: #94a3b8 !important; }
+.guest-portal > footer .text-slate-500 { color: #64748b !important; }
+.guest-portal > footer .text-blue-400 { color: #60a5fa !important; }
+.guest-portal > footer .border-slate-800 { border-color: #1e293b !important; }
+
+.guest-portal .guest-topbar { background: #ffffff !important; }
+
+/* Keep resident and admin facility reservations consistent with guest booking. */
+.facility-reservation-page { color-scheme: light; color: #0f172a; }
+.facility-reservation-page .ui-surface,
+.facility-reservation-page .ui-modal { background: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+.facility-reservation-page .ui-input { background: #ffffff !important; border-color: #b9c6d6 !important; color: #0f172a !important; }
+.facility-reservation-page .ui-label { color: #334155 !important; }
+.facility-reservation-page .ui-eyebrow { color: #1d4ed8 !important; }
+.facility-reservation-page .ui-button { background: #ffffff !important; border-color: #cbd5e1 !important; color: #1e293b !important; }
+.facility-reservation-page .ui-button.bg-blue-600 { background: #2563eb !important; border-color: #2563eb !important; color: #ffffff !important; }
+.facility-reservation-page .ui-button.bg-red-600 { background: #dc2626 !important; border-color: #dc2626 !important; color: #ffffff !important; }
+.facility-reservation-page .ui-button:not(.bg-blue-600):not(.bg-red-600):hover { background: #f1f5f9 !important; }
+.facility-reservation-page .text-slate-100 { color: #0f172a !important; }
+.facility-reservation-page .text-slate-200 { color: #1e293b !important; }
+.facility-reservation-page .text-slate-300 { color: #334155 !important; }
+.facility-reservation-page .text-slate-400 { color: #475569 !important; }
+.facility-reservation-page .text-slate-500 { color: #526176 !important; }
+.facility-reservation-page .text-slate-600 { color: #475569 !important; }
+.facility-reservation-page .text-slate-700 { color: #334155 !important; }
+.facility-reservation-page .text-blue-300,
+.facility-reservation-page .text-blue-400 { color: #1d4ed8 !important; }
+.facility-reservation-page .text-red-300,
+.facility-reservation-page .text-red-400 { color: #b91c1c !important; }
+.facility-reservation-page .text-amber-200,
+.facility-reservation-page .text-amber-300 { color: #92400e !important; }
+.facility-reservation-page .bg-slate-900,
+.facility-reservation-page .bg-slate-900\/60 { background: #ffffff !important; }
+.facility-reservation-page .bg-slate-800,
+.facility-reservation-page .bg-slate-800\/50 { background: #f1f5f9 !important; }
+.facility-reservation-page .bg-slate-950\/60 { background: #f8fafc !important; }
+.facility-reservation-page .bg-blue-950 { background: #eff6ff !important; }
+.facility-reservation-page .bg-red-950,
+.facility-reservation-page .bg-red-950\/30,
+.facility-reservation-page .bg-red-950\/60 { background: #fef2f2 !important; }
+.facility-reservation-page .bg-amber-950\/30,
+.facility-reservation-page .bg-amber-950\/60 { background: #fffbeb !important; }
+.facility-reservation-page .bg-emerald-950\/60 { background: #ecfdf5 !important; }
+.facility-reservation-page .border-slate-700,
+.facility-reservation-page .border-slate-800,
+.facility-reservation-page .divide-slate-800 { border-color: #cbd5e1 !important; }
+.facility-reservation-page .border-emerald-700\/50 { border-color: #a7f3d0 !important; }
+.facility-reservation-page .border-red-700\/50 { border-color: #fecaca !important; }
+.facility-reservation-page .border-amber-700\/50 { border-color: #fde68a !important; }
+.facility-reservation-page .text-emerald-300 { color: #047857 !important; }
+.facility-reservation-page .hover\:bg-slate-800:hover,
+.facility-reservation-page .hover\:bg-slate-800\/50:hover { background: #f1f5f9 !important; }
+.facility-reservation-page .ui-icon-blue { background: #eff6ff !important; color: #1d4ed8 !important; }
+
+/* Light, high-contrast theme for resident and admin page content. Shared navigation stays outside it. */
+.portal-light-theme {
+  min-height: 100%;
+  width: 100%;
+  color: #0f172a;
+  background: #f1f5f9;
+  color-scheme: light;
+  font-size: 1.0625rem;
+}
+
+.portal-light-theme > div[class*="max-w-"] {
+  width: 100% !important;
+  max-width: 96rem !important;
+}
+
+.portal-light-theme [class~="bg-slate-950"],
+.portal-light-theme [class~="bg-slate-900"],
+.portal-light-theme [class~="bg-slate-900/70"],
+.portal-light-theme [class~="bg-slate-900/60"],
+.portal-light-theme [class~="bg-slate-900/50"] { background-color: #ffffff !important; }
+.portal-light-theme [class~="bg-slate-800"],
+.portal-light-theme [class~="bg-slate-800/80"],
+.portal-light-theme [class~="bg-slate-800/60"],
+.portal-light-theme [class~="bg-slate-800/50"] { background-color: #f8fafc !important; }
+.portal-light-theme [class~="bg-slate-700"],
+.portal-light-theme [class~="bg-slate-700/60"],
+.portal-light-theme [class~="bg-slate-700/50"],
+.portal-light-theme [class~="bg-slate-700/30"] { background-color: #e8eef6 !important; }
+.portal-light-theme [class~="bg-slate-600"] { background-color: #dbe5f1 !important; }
+.portal-light-theme [class~="bg-blue-950"],
+.portal-light-theme [class~="bg-blue-950/40"],
+.portal-light-theme [class~="bg-blue-950/20"],
+.portal-light-theme [class~="bg-blue-900/60"] { background-color: #e8efff !important; }
+.portal-light-theme [class~="bg-amber-950/30"],
+.portal-light-theme [class~="bg-amber-950/20"],
+.portal-light-theme [class~="bg-amber-900/60"] { background-color: #fff4d6 !important; }
+.portal-light-theme [class~="bg-red-950/60"],
+.portal-light-theme [class~="bg-red-950/30"],
+.portal-light-theme [class~="bg-red-900/60"] { background-color: #fff0f0 !important; }
+.portal-light-theme [class~="bg-emerald-950/60"],
+.portal-light-theme [class~="bg-emerald-900/60"] { background-color: #e8f7ef !important; }
+.portal-light-theme [class~="bg-indigo-950"],
+.portal-light-theme [class~="bg-indigo-950/60"],
+.portal-light-theme [class~="bg-violet-950"],
+.portal-light-theme [class~="bg-violet-950/60"],
+.portal-light-theme [class~="bg-purple-950"],
+.portal-light-theme [class~="bg-purple-950/60"] { background-color: #f1edff !important; }
+.portal-light-theme [class~="bg-cyan-950"],
+.portal-light-theme [class~="bg-cyan-950/60"] { background-color: #e6f7fb !important; }
+.portal-light-theme [class~="bg-rose-950"],
+.portal-light-theme [class~="bg-rose-950/60"] { background-color: #fff0f2 !important; }
+.portal-light-theme [class~="bg-blue-500/15"] { background-color: #eff6ff !important; }
+.portal-light-theme [class~="bg-amber-500/15"] { background-color: #fffbeb !important; }
+.portal-light-theme [class~="bg-red-500/15"] { background-color: #fef2f2 !important; }
+.portal-light-theme [class~="bg-emerald-500/15"] { background-color: #ecfdf5 !important; }
+.portal-light-theme [class~="bg-slate-500/15"] { background-color: #f1f5f9 !important; }
+
+.portal-light-theme [class~="border-slate-800"],
+.portal-light-theme [class~="border-slate-700"],
+.portal-light-theme [class~="border-slate-600"],
+.portal-light-theme [class~="divide-slate-800"],
+.portal-light-theme [class~="divide-slate-700/50"] { border-color: #cbd5e1 !important; }
+.portal-light-theme [class~="border-blue-800/50"] { border-color: #bfdbfe !important; }
+.portal-light-theme [class~="border-blue-700/50"] { border-color: #bfdbfe !important; }
+.portal-light-theme [class~="border-amber-800/60"],
+.portal-light-theme [class~="border-amber-700/50"] { border-color: #f4d58a !important; }
+.portal-light-theme [class~="border-red-800/60"],
+.portal-light-theme [class~="border-red-700/50"] { border-color: #fecaca !important; }
+.portal-light-theme [class~="border-emerald-700/50"] { border-color: #a7f3d0 !important; }
+.portal-light-theme [class~="border-slate-500/30"],
+.portal-light-theme [class~="border-slate-500/40"] { border-color: #cbd5e1 !important; }
+.portal-light-theme [class~="border-blue-500/30"],
+.portal-light-theme [class~="border-blue-500/40"] { border-color: #bfdbfe !important; }
+.portal-light-theme [class~="border-emerald-500/30"],
+.portal-light-theme [class~="border-emerald-500/40"] { border-color: #a7f3d0 !important; }
+.portal-light-theme [class~="border-red-500/30"],
+.portal-light-theme [class~="border-red-500/40"] { border-color: #fecaca !important; }
+.portal-light-theme [class~="border-amber-500/30"] { border-color: #f4d58a !important; }
+.portal-light-theme [class~="border-indigo-700/50"],
+.portal-light-theme [class~="border-violet-700/50"],
+.portal-light-theme [class~="border-purple-700/50"] { border-color: #ddd6fe !important; }
+.portal-light-theme [class~="border-cyan-700/50"] { border-color: #a5f3fc !important; }
+.portal-light-theme [class~="border-rose-700/50"] { border-color: #fecdd3 !important; }
+
+.portal-light-theme [class~="text-slate-100"] { color: #0f172a !important; }
+.portal-light-theme [class~="text-slate-200"] { color: #1e293b !important; }
+.portal-light-theme [class~="text-slate-300"] { color: #334155 !important; }
+.portal-light-theme [class~="text-slate-400"],
+.portal-light-theme [class~="text-slate-500"] { color: #526176 !important; }
+.portal-light-theme [class~="text-slate-600"] { color: #475569 !important; }
+.portal-light-theme [class~="text-blue-200"],
+.portal-light-theme [class~="text-blue-300"],
+.portal-light-theme [class~="text-blue-400"] { color: #1e40af !important; }
+.portal-light-theme [class~="text-amber-200"],
+.portal-light-theme [class~="text-amber-300"],
+.portal-light-theme [class~="text-amber-400"] { color: #854d0e !important; }
+.portal-light-theme [class~="text-red-200"],
+.portal-light-theme [class~="text-red-300"],
+.portal-light-theme [class~="text-red-400"] { color: #b91c1c !important; }
+.portal-light-theme [class~="text-emerald-300"],
+.portal-light-theme [class~="text-emerald-400"] { color: #047857 !important; }
+.portal-light-theme [class~="text-indigo-300"],
+.portal-light-theme [class~="text-indigo-400"] { color: #4338ca !important; }
+.portal-light-theme [class~="text-violet-300"],
+.portal-light-theme [class~="text-violet-400"],
+.portal-light-theme [class~="text-purple-300"],
+.portal-light-theme [class~="text-purple-400"] { color: #6d28d9 !important; }
+.portal-light-theme [class~="text-cyan-300"],
+.portal-light-theme [class~="text-cyan-400"] { color: #0e7490 !important; }
+.portal-light-theme [class~="text-rose-300"],
+.portal-light-theme [class~="text-rose-400"] { color: #be123c !important; }
+.portal-light-theme [class~="text-white"] { color: #1e293b !important; }
+.portal-light-theme [class~="text-white"][class*="bg-blue-600"],
+.portal-light-theme [class~="text-white"][class*="bg-blue-700"],
+.portal-light-theme [class~="text-white"][class*="bg-red-600"],
+.portal-light-theme [class~="text-white"][class*="bg-red-700"],
+.portal-light-theme [class~="text-white"][class*="bg-emerald-600"],
+.portal-light-theme [class~="text-white"][class*="bg-emerald-700"],
+.portal-light-theme [class~="text-white"][class*="bg-amber-600"],
+.portal-light-theme [class~="text-white"][class*="bg-amber-700"],
+.portal-light-theme [class~="text-white"][class*="bg-sky-600"],
+.portal-light-theme [class~="text-white"][class*="bg-violet-600"],
+.portal-light-theme [class~="text-white"][class*="bg-violet-700"],
+.portal-light-theme [class~="text-white"][class*="bg-indigo-600"] { color: #ffffff !important; }
+.portal-light-theme .account-actions svg { width: 1rem; height: 1rem; }
+
+.portal-light-theme [class~="text-xs"] { font-size: 1rem !important; line-height: 1.5rem !important; }
+.portal-light-theme [class~="text-sm"] { font-size: 1.0625rem !important; line-height: 1.65rem !important; }
+.portal-light-theme [class~="text-[9px]"],
+.portal-light-theme [class~="text-[10px]"],
+.portal-light-theme [class~="text-[11px]"] { font-size: 0.875rem !important; line-height: 1.35rem !important; }
+
+.portal-light-theme input:not([type="checkbox"]):not([type="radio"]),
+.portal-light-theme select,
+.portal-light-theme textarea {
+  color: #0f172a !important;
+  background-color: #ffffff !important;
+  border-color: #94a3b8 !important;
+  font-size: 1.0625rem !important;
+}
+.portal-light-theme input::placeholder,
+.portal-light-theme textarea::placeholder { color: #64748b !important; opacity: 1; }
+.portal-light-theme .ui-surface,
+.portal-light-theme .ui-modal { background: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+.portal-light-theme .ui-input { background: #ffffff !important; border-color: #94a3b8 !important; color: #0f172a !important; }
+.portal-light-theme .ui-label { color: #334155 !important; }
+.portal-light-theme [class~="hover:bg-slate-800"]:hover,
+.portal-light-theme [class~="hover:bg-slate-800/50"]:hover,
+.portal-light-theme [class~="hover:bg-slate-700/30"]:hover { background-color: #e8eef6 !important; }
+
 html { scroll-behavior: smooth; }
 body { min-width: 320px; background: #020617; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
@@ -119,4 +380,12 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
   [data-responsive-table="true"] tbody td[colspan] { display: block; text-align: center; }
   [data-responsive-table="true"] tbody td[colspan]::before { content: none; }
   .mobile-table-hint { display: block; }
+}
+
+@media (max-width: 767px) {
+  .portal-light-theme [data-responsive-table="true"] tbody tr { border-color: #cbd5e1; background: #ffffff; }
+  .portal-light-theme [data-responsive-table="true"] tbody td { border-bottom-color: #e2e8f0; }
+  .portal-light-theme [data-responsive-table="true"] tbody td::before { color: #475569; font-size: .875rem; }
+  .portal-light-theme .account-actions { min-width: 0; width: 100%; grid-template-columns: minmax(0, 1fr); }
+  .portal-light-theme .account-action-button { min-height: 2.75rem; }
 }

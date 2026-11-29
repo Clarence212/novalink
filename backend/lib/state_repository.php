@@ -25,6 +25,20 @@ function account_lifecycle_available(PDO $pdo): bool
         && str_contains(database_column_type($pdo, 'users', 'account_status'), "'archived'");
 }
 
+function permanent_account_deletion_available(PDO $pdo): bool
+{
+    if (!account_lifecycle_available($pdo)) {
+        return false;
+    }
+    try {
+        $statement = $pdo->prepare('SELECT COUNT(*) FROM schema_migrations WHERE migration_id = ?');
+        $statement->execute(['011_permanent_account_removal']);
+        return (int) $statement->fetchColumn() === 1;
+    } catch (Throwable) {
+        return false;
+    }
+}
+
 function notification_categories(): array
 {
     return ['account', 'announcements', 'payments', 'reservations', 'concerns', 'records', 'general'];
@@ -236,11 +250,14 @@ function fetch_facilities(PDO $pdo, bool $includeInactive = false, bool $guestOn
     }
     $sql =
         "SELECT facility_id AS id, name, description, capacity, rate_label AS rate,
+                CASE WHEN image_path IS NULL THEN NULL ELSE CONCAT('/backend/api/files.php?facilityId=', facility_id) END AS imageUrl,
+                image_position_y AS imagePositionY,
                 guest_bookable AS guestBookable, is_active AS isActive
          FROM facilities" . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY name';
     $rows = $pdo->query($sql)->fetchAll();
     foreach ($rows as &$row) {
         $row['capacity'] = (int) $row['capacity'];
+        $row['imagePositionY'] = (int) $row['imagePositionY'];
         $row['guestBookable'] = (bool) $row['guestBookable'];
         $row['isActive'] = (bool) $row['isActive'];
     }
@@ -253,7 +270,13 @@ function fetch_reservations(PDO $pdo, ?string $homeownerId = null): array
         "SELECT reservation_id AS id, facility_id AS facilityId, homeowner_id AS homeownerId,
                 guest_id AS guestId, requester_type AS requesterType, requester_name AS requesterName,
                 requester_email AS requesterEmail, reservation_date AS date, time_slot AS timeSlot,
-                purpose, status, reviewed_by_user_id AS approvedBy, created_at AS createdAt
+                start_time AS startTime, end_time AS endTime,
+                purpose, deposit_amount AS depositAmount, payment_reference AS paymentReference,
+                CASE WHEN proof_stored_name IS NULL THEN NULL ELSE CONCAT('/backend/api/files.php?reservationId=', reservation_id) END AS proofImage,
+                refund_reference AS refundReference,
+                CASE WHEN refund_stored_name IS NULL THEN NULL ELSE CONCAT('/backend/api/files.php?reservationRefundId=', reservation_id) END AS refundProofImage,
+                cancellation_reason AS cancellationReason, status,
+                reviewed_by_user_id AS approvedBy, created_at AS createdAt
          FROM facility_reservations";
     $params = [];
     if ($homeownerId !== null) {
@@ -264,6 +287,38 @@ function fetch_reservations(PDO $pdo, ?string $homeownerId = null): array
     $statement = $pdo->prepare($sql);
     $statement->execute($params);
     return $statement->fetchAll();
+}
+
+function reservation_time_range(?string $startTime, ?string $endTime, string $timeSlot): ?array
+{
+    $toMinutes = static function (?string $value): ?int {
+        if ($value === null || !preg_match('/^(\d{2}):(\d{2})(?::\d{2})?$/', $value, $matches)) {
+            return null;
+        }
+        $hour = (int) $matches[1];
+        $minute = (int) $matches[2];
+        return $hour <= 23 && $minute <= 59 ? $hour * 60 + $minute : null;
+    };
+    $start = $toMinutes($startTime);
+    $end = $toMinutes($endTime);
+    if ($start !== null && $end !== null && $end > $start) {
+        return [$start, $end];
+    }
+
+    $parts = preg_split('/\s+-\s+/', trim($timeSlot));
+    if (!is_array($parts) || count($parts) !== 2) {
+        return null;
+    }
+    $legacyMinutes = static function (string $value): ?int {
+        $date = DateTimeImmutable::createFromFormat('!g:i A', strtoupper(trim($value)), new DateTimeZone('UTC'));
+        if (!$date) {
+            return null;
+        }
+        return (int) $date->format('G') * 60 + (int) $date->format('i');
+    };
+    $start = $legacyMinutes($parts[0]);
+    $end = $legacyMinutes($parts[1]);
+    return $start !== null && $end !== null && $end > $start ? [$start, $end] : null;
 }
 
 function fetch_dues(PDO $pdo, ?string $homeownerId = null): array
@@ -419,8 +474,20 @@ function visitor_passes_available(PDO $pdo): bool
     return $available;
 }
 
+function visitor_id_scanning_available(PDO $pdo): bool
+{
+    return database_has_columns($pdo, 'visitor_logs', [
+        'identity_document_type', 'identity_document_number', 'identity_address',
+    ]);
+}
+
 function fetch_visitor_logs(PDO $pdo): array
 {
+    $idColumns = visitor_id_scanning_available($pdo)
+        ? 'v.identity_document_type AS identityDocumentType,
+           v.identity_document_number AS identityDocumentNumber,
+           v.identity_address AS identityAddress'
+        : 'NULL AS identityDocumentType, NULL AS identityDocumentNumber, NULL AS identityAddress';
     $passColumns = visitor_passes_available($pdo)
         ? "CASE WHEN vp.visitor_pass_id IS NULL THEN 'gate_entry' ELSE 'resident_pass' END AS entrySource,
            h.owner_name AS hostName, h.block_lot AS hostBlockLot"
@@ -433,6 +500,7 @@ function fetch_visitor_logs(PDO $pdo): array
         "SELECT v.visitor_log_id AS id, v.visitor_name AS visitorName,
                 v.contact_number AS contactNumber, v.purpose,
                 v.destination_address AS destinationAddress, v.vehicle_plate AS vehiclePlate,
+                {$idColumns},
                 v.entry_time AS entryTime, v.exit_time AS exitTime,
                 DATE_FORMAT(DATE_ADD(v.entry_time, INTERVAL 8 HOUR), '%Y-%m-%d') AS entryDate,
                 DATE_FORMAT(DATE_ADD(v.entry_time, INTERVAL 8 HOUR), '%b %e, %Y %l:%i %p') AS entryTimeDisplay,
@@ -589,6 +657,7 @@ function fetch_application_state(PDO $pdo, array $user): array
         'visitorLogs' => in_array($role, ['admin', 'security'], true) ? fetch_visitor_logs($pdo) : [],
         'visitorPasses' => $role === 'resident' && $visitorPassesReady ? fetch_visitor_passes($pdo, $homeownerId) : [],
         'visitorPassesReady' => $visitorPassesReady,
+        'visitorIdScanReady' => in_array($role, ['admin', 'security'], true) && visitor_id_scanning_available($pdo),
         'concerns' => $role === 'admin' ? fetch_concerns($pdo) : ($role === 'resident' ? fetch_concerns($pdo, $homeownerId) : []),
         'announcements' => fetch_announcements($pdo, $role === 'admin'),
         'stickerRenewals' => $role === 'admin' ? fetch_sticker_renewals($pdo) : ($role === 'resident' ? fetch_sticker_renewals($pdo, $homeownerId) : []),
@@ -598,7 +667,9 @@ function fetch_application_state(PDO $pdo, array $user): array
         'notificationPreferences' => fetch_notification_preferences($pdo, $user['id']),
         'notificationPreferencesReady' => enhanced_notifications_available($pdo),
         'accountLifecycleReady' => account_lifecycle_available($pdo),
+        'accountPermanentDeleteReady' => permanent_account_deletion_available($pdo),
         'paymentQRCode' => $role === 'resident' || $role === 'admin' ? fetch_payment_qr($pdo) : [],
+        'reservationDepositAmount' => (float) system_setting($pdo, 'reservation_deposit_amount', '500.00'),
         'duesSettings' => $role === 'resident' || $role === 'admin' ? [
             'monthlyDueAmount' => (float) system_setting($pdo, 'monthly_due_amount', '1500.00'),
             'monthlyDueDay' => (int) system_setting($pdo, 'monthly_due_day', '15'),

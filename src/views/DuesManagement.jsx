@@ -26,7 +26,7 @@ export const DuesManagement = () => {
   const {
     currentUser, currentHomeowner, dues, payments, homeowners, paymentQRCode, duesSettings,
     validatePayment, rejectPayment, reconcilePaymentCredits, submitPaymentProof,
-    sendDuesReminder, generateDues, configureDues, updatePaymentQr,
+    sendDuesReminder, generateDues, configureDues, updatePaymentQr, reservationDepositAmount,
   } = useApp();
   const isAdmin = currentUser?.role === 'admin';
   const [showPayForm, setShowPayForm] = useState(false);
@@ -42,7 +42,7 @@ export const DuesManagement = () => {
   const month = today.slice(0, 7);
   const [duesForm, setDuesForm] = useState({ month, dueDate: `${month}-15`, amount: 1500, homeownerId: '' });
   const [settingsForm, setSettingsForm] = useState({ monthlyDueAmount: 1500, monthlyDueDay: 15, monthlyPenaltyAmount: 200, restrictAfterUnpaidMonths: 2 });
-  const [qrForm, setQrForm] = useState({ provider: '', accountName: '', accountNumber: '', image: null });
+  const [qrForm, setQrForm] = useState({ provider: '', accountName: '', accountNumber: '', image: null, imagePreview: '', reservationDepositAmount: 500 });
 
   useEffect(() => {
     setSettingsForm({
@@ -55,8 +55,8 @@ export const DuesManagement = () => {
   }, [duesSettings]);
 
   useEffect(() => {
-    setQrForm({ provider: paymentQRCode?.provider || 'GCash', accountName: paymentQRCode?.gcashName || '', accountNumber: paymentQRCode?.gcashNumber || '', image: null });
-  }, [paymentQRCode]);
+    setQrForm({ provider: paymentQRCode?.provider || 'GCash', accountName: paymentQRCode?.gcashName || '', accountNumber: paymentQRCode?.gcashNumber || '', image: null, imagePreview: '', reservationDepositAmount: reservationDepositAmount ?? 500 });
+  }, [paymentQRCode, reservationDepositAmount]);
 
   const myDues = isAdmin ? dues : dues.filter((due) => due.homeownerId === currentHomeowner?.id);
   const myPayments = isAdmin ? payments : payments.filter((payment) => payment.homeownerId === currentHomeowner?.id);
@@ -177,8 +177,9 @@ export const DuesManagement = () => {
           <Field label="Provider"><input className={inputClass} required value={qrForm.provider} onChange={(e) => setQrForm({ ...qrForm, provider: e.target.value })} /></Field>
           <Field label="Account name"><input className={inputClass} required value={qrForm.accountName} onChange={(e) => setQrForm({ ...qrForm, accountName: e.target.value })} /></Field>
           <Field label="Account number"><input className={inputClass} required value={qrForm.accountNumber} onChange={(e) => setQrForm({ ...qrForm, accountNumber: e.target.value })} /></Field>
-          <Field label="New QR image (optional)"><input className={inputClass} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setQrForm({ ...qrForm, image: e.target.files?.[0] || null })} /></Field>
-        </div><div className="mt-4 flex gap-2"><button disabled={busyId === 'qr-settings'} className={primaryButton}>Save QR</button><button type="button" onClick={() => setShowQrSettings(false)} className={secondaryButton}>Cancel</button></div>
+          <Field label="New QR image (optional)"><input className={inputClass} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0] || null; setQrForm({ ...qrForm, image: file, imagePreview: file ? URL.createObjectURL(file) : '' }); }} /></Field>
+          <Field label="Reservation down payment (PHP)"><input className={inputClass} type="number" min="0.01" max="1000000" step="0.01" required value={qrForm.reservationDepositAmount} onChange={(e) => setQrForm({ ...qrForm, reservationDepositAmount: e.target.value })} /></Field>
+        </div><div className="mt-4 flex flex-wrap items-center gap-4"><div className="flex h-48 w-48 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-2">{qrForm.imagePreview || paymentQRCode?.imagePath ? <img src={qrForm.imagePreview || paymentQRCode.imagePath} alt="Payment QR preview" className="h-full w-full object-contain" /> : <span className="text-center text-xs text-slate-500">QR preview</span>}</div><p className="max-w-sm text-xs leading-5 text-slate-400">Preview is always fitted inside this 192 × 192 px white square. The QR keeps its proportions and will not stretch.</p></div><p className="mt-3 text-xs text-slate-500">This fixed amount is required for each new facility reservation. Updating it affects new requests only.</p><div className="mt-4 flex gap-2"><button disabled={busyId === 'qr-settings'} className={primaryButton}>Save payment settings</button><button type="button" onClick={() => setShowQrSettings(false)} className={secondaryButton}>Cancel</button></div>
       </form>}
 
       {!isAdmin && <div className="grid gap-4 lg:grid-cols-[280px_1fr]">

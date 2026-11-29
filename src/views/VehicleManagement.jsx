@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Plus, X, Car, CheckCircle, XCircle } from 'lucide-react';
+import { Plus, X, Car, CheckCircle, XCircle, MapPin, Info } from 'lucide-react';
 import { ConfirmDialog, EmptyState, PageHeader } from '../components/ui/Primitives';
 
 const statusBadge = (s) => {
@@ -9,11 +9,13 @@ const statusBadge = (s) => {
 };
 
 export const VehicleManagement = () => {
-  const { currentUser, currentHomeowner, vehicles, homeowners, submitVehicle, reviewVehicle } = useApp();
+  const { currentUser, currentHomeowner, vehicles, homeowners, submitVehicle, reviewVehicle, requestHomeownerAddress } = useApp();
   const isAdmin = currentUser?.role === 'admin';
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ vehicleType: 'Sedan', makeModel: '', plateNumber: '', color: '' });
+  const [requestedAddress, setRequestedAddress] = useState(currentUser?.requestedAddress || '');
+  const [addressSubmitted, setAddressSubmitted] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -28,6 +30,12 @@ export const VehicleManagement = () => {
       setForm({ vehicleType: 'Sedan', makeModel: '', plateNumber: '', color: '' });
       setShowForm(false);
     }
+  };
+
+  const handleAddressSubmit = async (event) => {
+    event.preventDefault();
+    const result = await requestHomeownerAddress(requestedAddress.trim());
+    if (result.success) setAddressSubmitted(true);
   };
 
   const vehicleTypes = ['Sedan', 'SUV', 'Pickup Truck', 'Van', 'Motorcycle', 'Other'];
@@ -45,13 +53,45 @@ export const VehicleManagement = () => {
       <PageHeader
         eyebrow="Community records"
         title={isAdmin ? 'Vehicle Records' : 'My Vehicles'}
-        description={isAdmin ? 'Review submitted vehicle information and approve it for master-record inclusion.' : 'Submit vehicle information for NHAI approval.'}
-        actions={!isAdmin && (
+        description={isAdmin ? 'Review submitted vehicle information and approve it for master-record inclusion.' : currentHomeowner ? 'Submit vehicle information for NHAI approval.' : 'Add your household address for NHAI review before registering a vehicle.'}
+        actions={!isAdmin && currentHomeowner && (
           <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
             <Plus className="w-4 h-4" /> Add Vehicle
           </button>
         )}
       />
+
+      {!isAdmin && !currentHomeowner && (
+        <section className="rounded-2xl border border-blue-700/40 bg-blue-950/30 p-5 sm:p-6" aria-labelledby="household-address-heading">
+          <div className="flex items-start gap-3">
+            <MapPin className="mt-1 h-6 w-6 shrink-0 text-blue-300" />
+            <div className="min-w-0 flex-1">
+              <h3 id="household-address-heading" className="text-base font-bold text-slate-100">Household address needed</h3>
+              <p className="mt-1 text-sm leading-5 text-slate-300">Your account is not linked to a homeowner record yet. Enter your block, lot, and street so NHAI can verify and link your household. Vehicle registration will be available once that link is confirmed.</p>
+              {currentUser?.requestedAddress && <p className="mt-3 text-sm text-blue-200">Address currently on file: <span className="font-semibold">{currentUser.requestedAddress}</span></p>}
+              <form onSubmit={handleAddressSubmit} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                <label className="min-w-0 flex-1">
+                  <span className="mb-1.5 block text-sm font-semibold text-slate-200">Block, lot, and street</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={190}
+                    autoComplete="street-address"
+                    placeholder="Example: Block 5, Lot 12, Rose Street"
+                    value={requestedAddress}
+                    onChange={(event) => setRequestedAddress(event.target.value)}
+                    className="w-full rounded-lg border border-slate-600 bg-slate-900 px-4 py-3 text-base text-slate-100 placeholder:text-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                  />
+                </label>
+                <button type="submit" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-3 text-base font-bold text-white transition hover:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-300">
+                  {addressSubmitted || currentUser?.requestedAddress ? 'Update address' : 'Send address for review'}
+                </button>
+              </form>
+              {(addressSubmitted || currentUser?.requestedAddress) && <p className="mt-3 flex items-start gap-2 text-sm leading-5 text-emerald-300" role="status"><Info className="mt-0.5 h-4 w-4 shrink-0" />Address received. NHAI must verify and link it to your household record before vehicle registration can be submitted.</p>}
+            </div>
+          </div>
+        </section>
+      )}
 
       {}
       {!isAdmin && showForm && (

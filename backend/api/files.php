@@ -8,7 +8,28 @@ try {
         json_response(['error' => 'Method not allowed.'], 405);
     }
     $pdo = requireDbConnection();
-    $user = require_auth($pdo, ['admin', 'resident']);
+    $facilityId = trim((string) ($_GET['facilityId'] ?? ''));
+    if ($facilityId !== '') {
+        if (strlen($facilityId) > 36) {
+            json_response(['error' => 'Invalid facility image request.'], 422);
+        }
+        $statement = $pdo->prepare('SELECT image_path AS storedName FROM facilities WHERE facility_id = ? LIMIT 1');
+        $statement->execute([$facilityId]);
+        $file = $statement->fetch();
+        $base = realpath(__DIR__ . '/../storage/facility-images');
+        $path = $base && $file && $file['storedName'] ? realpath($base . DIRECTORY_SEPARATOR . basename($file['storedName'])) : false;
+        if (!$base || !$path || !str_starts_with($path, $base . DIRECTORY_SEPARATOR) || !is_file($path)) {
+            json_response(['error' => 'Facility image is unavailable.'], 404);
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        header_remove('Content-Type');
+        header('Content-Type: ' . $finfo->file($path));
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: inline; filename="facility-image"');
+        header('Cache-Control: no-store');
+        readfile($path);
+        exit;
+    }
     if (($_GET['type'] ?? '') === 'payment-qr') {
         $file = $pdo->query(
             "SELECT qr_image_path AS storedName FROM payment_qr_codes WHERE is_active = 1 AND qr_image_path IS NOT NULL ORDER BY updated_at DESC LIMIT 1"
@@ -23,7 +44,68 @@ try {
         header('Content-Type: ' . $finfo->file($path));
         header('Content-Length: ' . filesize($path));
         header('Content-Disposition: inline; filename="payment-qr"');
-        header('Cache-Control: private, max-age=300');
+        header('Cache-Control: no-store');
+        readfile($path);
+        exit;
+    }
+    $user = require_auth($pdo, ['admin', 'resident']);
+    $reservationRefundId = trim((string) ($_GET['reservationRefundId'] ?? ''));
+    if ($reservationRefundId !== '') {
+        if ($user['role'] !== 'admin') {
+            json_response(['error' => 'You do not have access to this refund proof.'], 403);
+        }
+        if (strlen($reservationRefundId) > 36) {
+            json_response(['error' => 'Invalid reservation refund request.'], 422);
+        }
+        $statement = $pdo->prepare(
+            'SELECT refund_stored_name, refund_original_name, refund_mime_type
+             FROM facility_reservations WHERE reservation_id = ? LIMIT 1'
+        );
+        $statement->execute([$reservationRefundId]);
+        $file = $statement->fetch();
+        if (!$file || !$file['refund_stored_name']) {
+            json_response(['error' => 'Reservation refund proof not found.'], 404);
+        }
+        $base = realpath(__DIR__ . '/../storage/reservation-refunds');
+        $path = $base ? realpath($base . DIRECTORY_SEPARATOR . basename($file['refund_stored_name'])) : false;
+        if (!$base || !$path || !str_starts_with($path, $base . DIRECTORY_SEPARATOR) || !is_file($path)) {
+            json_response(['error' => 'Reservation refund proof is unavailable.'], 404);
+        }
+        header_remove('Content-Type');
+        header('Content-Type: ' . $file['refund_mime_type']);
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: inline; filename="' . rawurlencode(basename($file['refund_original_name'])) . '"');
+        header('Cache-Control: private, no-store');
+        readfile($path);
+        exit;
+    }
+    $reservationId = trim((string) ($_GET['reservationId'] ?? ''));
+    if ($reservationId !== '') {
+        if (strlen($reservationId) > 36) {
+            json_response(['error' => 'Invalid reservation file request.'], 422);
+        }
+        $statement = $pdo->prepare(
+            'SELECT homeowner_id, proof_stored_name, proof_original_name, proof_mime_type
+             FROM facility_reservations WHERE reservation_id = ? LIMIT 1'
+        );
+        $statement->execute([$reservationId]);
+        $file = $statement->fetch();
+        if (!$file || !$file['proof_stored_name']) {
+            json_response(['error' => 'Reservation proof not found.'], 404);
+        }
+        if ($user['role'] === 'resident' && $user['homeownerId'] !== $file['homeowner_id']) {
+            json_response(['error' => 'You do not have access to this file.'], 403);
+        }
+        $base = realpath(__DIR__ . '/../storage/payment-proofs');
+        $path = $base ? realpath($base . DIRECTORY_SEPARATOR . basename($file['proof_stored_name'])) : false;
+        if (!$base || !$path || !str_starts_with($path, $base . DIRECTORY_SEPARATOR) || !is_file($path)) {
+            json_response(['error' => 'Reservation proof file is unavailable.'], 404);
+        }
+        header_remove('Content-Type');
+        header('Content-Type: ' . $file['proof_mime_type']);
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: inline; filename="' . rawurlencode(basename($file['proof_original_name'])) . '"');
+        header('Cache-Control: private, no-store');
         readfile($path);
         exit;
     }

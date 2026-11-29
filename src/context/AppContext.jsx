@@ -4,7 +4,7 @@ import React, {
 import {
   apiAction,
   apiChangePassword,
-  apiFetchPublicFacilities,
+  apiFetchPublicState,
   apiFetchState,
   apiLogin,
   apiLogout,
@@ -13,6 +13,9 @@ import {
   apiSession,
   apiUploadPayment,
   apiUploadPaymentQr,
+  apiUploadReservation,
+  apiUploadReservationRefund,
+  apiUploadFacility,
 } from '../services/api';
 
 const AppContext = createContext(null);
@@ -27,6 +30,7 @@ const EMPTY_STATE = {
   visitorLogs: [],
   visitorPasses: [],
   visitorPassesReady: false,
+  visitorIdScanReady: false,
   concerns: [],
   announcements: [],
   stickerRenewals: [],
@@ -36,12 +40,14 @@ const EMPTY_STATE = {
   notificationPreferences: {},
   notificationPreferencesReady: false,
   accountLifecycleReady: false,
+  accountPermanentDeleteReady: false,
   paymentQRCode: {
     provider: 'GCash',
     gcashName: 'Not configured',
     gcashNumber: '',
     imagePath: null,
   },
+  reservationDepositAmount: 500,
   duesSettings: {
     monthlyDueAmount: 1500,
     monthlyDueDay: 15,
@@ -112,8 +118,8 @@ export const AppProvider = ({ children }) => {
             if (active) setIsLoadingData(false);
           }
         } else {
-          const facilities = await apiFetchPublicFacilities();
-          if (active) applyState({ ...EMPTY_STATE, facilities });
+          const publicState = await apiFetchPublicState();
+          if (active) applyState({ ...EMPTY_STATE, facilities: publicState.facilities || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount });
         }
       } catch (error) {
         if (active) {
@@ -144,8 +150,8 @@ export const AppProvider = ({ children }) => {
     setGuestMode(Boolean(enabled));
     if (enabled && !currentUser) {
       try {
-        const facilities = await apiFetchPublicFacilities();
-        setData((previous) => ({ ...previous, facilities }));
+        const publicState = await apiFetchPublicState();
+        setData((previous) => ({ ...previous, facilities: publicState.facilities || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount }));
       } catch (error) {
         showToast(error.message || 'Guest facilities could not be loaded.', 'warning');
       }
@@ -194,8 +200,8 @@ export const AppProvider = ({ children }) => {
       setCurrentUser(null);
       setGuestMode(false);
       try {
-        const facilities = await apiFetchPublicFacilities();
-        applyState({ ...EMPTY_STATE, facilities });
+        const publicState = await apiFetchPublicState();
+        applyState({ ...EMPTY_STATE, facilities: publicState.facilities || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount });
       } catch {
         applyState(EMPTY_STATE);
       }
@@ -231,6 +237,19 @@ export const AppProvider = ({ children }) => {
     return runAction('users', 'create', userData, 'User account created.');
   }, [currentUser, runAction]);
 
+  const requestHomeownerAddress = useCallback(async (requestedAddress) => {
+    const result = await runAction(
+      'users',
+      'request-address',
+      { requestedAddress },
+      'Household address sent to NHAI for review.',
+    );
+    if (result.success) {
+      setCurrentUser((user) => user ? { ...user, requestedAddress } : user);
+    }
+    return result;
+  }, [runAction]);
+
   const updatePassword = useCallback(async (email, newPassword, verificationToken = '') => {
     try {
       await apiResetPassword(email, newPassword, verificationToken);
@@ -259,6 +278,12 @@ export const AppProvider = ({ children }) => {
   const reactivateUser = (id) => runAction('users', 'status', { id, status: 'active' }, 'Account reactivated.');
   const archiveUser = (id, reason) => runAction('users', 'status', { id, status: 'archived', reason }, 'Account archived.');
   const anonymizeUser = (id, confirmEmail) => runAction('users', 'anonymize', { id, confirmEmail }, 'Archived account data anonymized.');
+  const deleteUserPermanently = (id, confirmEmail) => runAction(
+    'users',
+    'delete',
+    { id, confirmEmail },
+    'Account permanently deleted.',
+  );
   const editUser = (id, updates) => runAction('users', 'update', { id, ...updates }, 'User account updated.');
   const unlockUser = (id) => runAction('users', 'unlock', { id }, 'Account lock and failed sign-in counter cleared.');
   const forceUserPasswordReset = (id) => runAction(
@@ -285,13 +310,46 @@ export const AppProvider = ({ children }) => {
 
   const addVisitorLog = (payload) => runAction('visitors', 'create', payload, 'Visitor entry saved.');
   const updateVisitorExit = (id) => runAction('visitors', 'exit', { id }, 'Visitor exit recorded.');
+  const scanVisitorId = async (payload) => {
+    const result = await runAction('visitors', 'scan-id', payload, null);
+    if (result.success) showToast(`${result.visitorName || payload.visitorName} ${result.direction === 'exit' ? 'checked out' : 'checked in'} and logged.`, 'success');
+    return result;
+  };
+  const scanVisitorPass = async (passCode) => {
+    const result = await runAction('visitor-passes', 'scan', { passCode }, null);
+    if (result.success) showToast(`${result.visitorName || 'Visitor'} ${result.direction === 'exit' ? 'checked out' : 'checked in'} and logged.`, 'success');
+    return result;
+  };
   const createVisitorPass = (payload) => runAction('visitor-passes', 'create', payload, 'Visitor pass created.');
   const cancelVisitorPass = (id) => runAction('visitor-passes', 'cancel', { id }, 'Visitor pass cancelled.');
   const lookupVisitorPass = (passCode) => runAction('visitor-passes', 'lookup', { passCode }, null, false);
   const admitVisitorPass = (passCode) => runAction('visitor-passes', 'redeem', { passCode }, 'Visitor admitted and entry recorded.');
   const addAnnouncement = (payload) => runAction('announcements', 'create', payload, 'Announcement published.');
-  const addReservation = (payload) => runAction('reservations', 'create', payload, 'Reservation request submitted.', Boolean(currentUser));
-  const updateReservationStatus = (id, status) => runAction('reservations', 'status', { id, status }, `Reservation ${status}.`);
+  const addReservation = useCallback(async (payload) => {
+    try {
+      const result = await apiUploadReservation(payload);
+      if (currentUser) applyState(await apiFetchState());
+      showToast('Reservation request and deposit proof submitted for review.', 'success');
+      if (result.emailDelivered === false) showToast('Your request was saved, but its email notification could not be delivered.', 'warning');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'Reservation request could not be submitted.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, currentUser, showToast]);
+  const updateReservationStatus = (id, status, reason = '', reasonDetails = '') => runAction('reservations', 'status', { id, status, reason, reasonDetails }, `Reservation ${status}.`);
+  const declineReservation = useCallback(async (id, payload) => {
+    try {
+      const result = await apiUploadReservationRefund({ id, ...payload });
+      applyState(await apiFetchState());
+      showToast('Reservation declined and refund recorded.', 'success');
+      if (result.emailDelivered === false) showToast('The refund was recorded, but the guest email could not be delivered.', 'warning');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'Reservation could not be declined.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, showToast]);
   const validatePayment = (id) => runAction('payments', 'validate', { id }, 'Payment validated.');
   const rejectPayment = (id, reason) => runAction('payments', 'reject', { id, reason }, 'Payment proof rejected.');
   const reconcilePaymentCredits = () => runAction(
@@ -312,7 +370,17 @@ export const AppProvider = ({ children }) => {
   const setStickerRenewalPeriod = (period) => runAction('stickers', 'set-period', { period }, 'Sticker renewal period updated.');
   const addHomeownerRecord = (payload) => runAction('homeowners', 'create', payload, 'Homeowner record created.');
   const updateHomeownerRecord = (id, payload) => runAction('homeowners', 'update', { id, ...payload }, 'Homeowner record updated.');
-  const saveFacility = (payload) => runAction('facilities', 'save', payload, 'Facility settings saved.');
+  const saveFacility = useCallback(async (payload) => {
+    try {
+      const result = await apiUploadFacility(payload);
+      applyState(await apiFetchState());
+      showToast('Facility settings saved.', 'success');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'Facility settings could not be saved.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, showToast]);
 
   const submitPaymentProof = useCallback(async (_homeownerId, payload) => {
     try {
@@ -373,12 +441,14 @@ export const AppProvider = ({ children }) => {
     updatePassword,
     changePassword,
     createUserAccount,
+    requestHomeownerAddress,
     approveUser,
     rejectUser,
     deactivateUser,
     reactivateUser,
     archiveUser,
     anonymizeUser,
+    deleteUserPermanently,
     editUser,
     unlockUser,
     forceUserPasswordReset,
@@ -389,6 +459,8 @@ export const AppProvider = ({ children }) => {
     retryEmailDelivery,
     addVisitorLog,
     updateVisitorExit,
+    scanVisitorId,
+    scanVisitorPass,
     createVisitorPass,
     cancelVisitorPass,
     lookupVisitorPass,
@@ -396,6 +468,7 @@ export const AppProvider = ({ children }) => {
     addAnnouncement,
     addReservation,
     updateReservationStatus,
+    declineReservation,
     validatePayment,
     rejectPayment,
     reconcilePaymentCredits,

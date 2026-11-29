@@ -103,6 +103,18 @@ const AppContent = () => {
     );
   }
 
+  if (isGuestMode) {
+    return (
+      <div className="min-h-screen bg-[#e8e6dd]">
+        <a href="#guest-main" className="skip-link">Skip to reservation form</a>
+        <Toast />
+        <AppErrorBoundary resetKey="guest" onReturnToDashboard={() => setIsGuestMode(false)}>
+          <GuestModeView />
+        </AppErrorBoundary>
+      </div>
+    );
+  }
+
   
   const allowedViews = {
     admin: new Set(['dashboard', 'homeowners', 'user-management', 'visitor-management', 'announcements', 'reservations', 'dues', 'dues-charts', 'reports', 'concerns', 'vehicles', 'stickers', 'email-log', 'notification-preferences']),
@@ -131,16 +143,16 @@ const AppContent = () => {
     const role = currentUser?.role;
     if (!allowedViews[role]?.has(activeView)) {
       return role === 'admin'
-        ? <AdminDashboard setActiveView={handleSetView} />
+        ? <div className="portal-light-theme"><AdminDashboard setActiveView={handleSetView} /></div>
         : role === 'security'
-          ? <GuardDashboard setActiveView={handleSetView} />
+          ? <div className="portal-light-theme"><GuardDashboard setActiveView={handleSetView} /></div>
           : <ResidentDashboard setActiveView={handleSetView} />;
     }
 
     
     if (activeView === 'dashboard') {
-      if (role === 'admin') return <AdminDashboard setActiveView={handleSetView} />;
-      if (role === 'security') return <GuardDashboard setActiveView={handleSetView} />;
+      if (role === 'admin') return <div className="portal-light-theme"><AdminDashboard setActiveView={handleSetView} /></div>;
+      if (role === 'security') return <div className="portal-light-theme"><GuardDashboard setActiveView={handleSetView} /></div>;
       return <ResidentDashboard setActiveView={handleSetView} />;
     }
 
@@ -160,11 +172,18 @@ const AppContent = () => {
       'notification-preferences': <NotificationPreferences />,
     };
 
-    return viewMap[activeView] || (role === 'admin' ? <AdminDashboard setActiveView={handleSetView} /> : <ResidentDashboard setActiveView={handleSetView} />);
+    const activeContent = viewMap[activeView] || (role === 'admin' ? <AdminDashboard setActiveView={handleSetView} /> : <ResidentDashboard setActiveView={handleSetView} />);
+    return role === 'admin'
+      ? <div className="portal-light-theme">{activeContent}</div>
+      : role === 'resident'
+        ? <div className="portal-light-theme">{activeContent}</div>
+        : role === 'security'
+          ? <div className="portal-light-theme">{activeContent}</div>
+          : activeContent;
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col text-slate-100">
+    <div className="flex h-dvh flex-col overflow-hidden bg-slate-950 text-slate-100">
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <Toast />
       {showNotifications && <NotificationCenter onClose={() => setShowNotifications(false)} onOpenPreferences={() => { setShowNotifications(false); handleSetView('notification-preferences'); }} />}
@@ -175,7 +194,7 @@ const AppContent = () => {
         toggleSidebar={() => setSidebarOpen(open => !open)}
       />
 
-      <div className="flex flex-1 overflow-hidden" style={{ height: 'calc(100vh - 53px)' }}>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {sidebarOpen && <button aria-label="Close navigation" onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-40 bg-slate-950/70 lg:hidden" />}
         <Sidebar activeView={activeView} setActiveView={handleSetView} isOpen={sidebarOpen} />
         <main id="main-content" tabIndex="-1" className="flex-1 overflow-y-auto bg-slate-950 focus:outline-none">
