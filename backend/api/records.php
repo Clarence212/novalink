@@ -277,6 +277,80 @@ try {
     $resource = (string) ($input['resource'] ?? '');
     $action = (string) ($input['action'] ?? '');
 
+    if ($resource === 'login-slides') {
+        $actor = require_auth($pdo, ['admin']);
+        if ($action === 'add') {
+            $existing = $pdo->query(
+                "SELECT setting_value FROM system_settings WHERE LEFT(setting_key, 12) = 'login_slide_'"
+            )->fetchAll(PDO::FETCH_COLUMN);
+            if (count($existing) >= 8) {
+                json_response(['error' => 'The login slideshow can contain up to 8 images. Remove an image before adding another.'], 409);
+            }
+            $file = $_FILES['image'] ?? null;
+            if (!$file || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (int) ($file['size'] ?? 0) <= 0) {
+                json_response(['error' => 'Choose an image to add to the login slideshow.'], 422);
+            }
+            if ((int) $file['size'] > 5_242_880) {
+                json_response(['error' => 'Login slideshow images must be no larger than 5 MB.'], 422);
+            }
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file((string) $file['tmp_name']);
+            $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+            if (!isset($extensions[$mime]) || !is_uploaded_file((string) $file['tmp_name'])) {
+                json_response(['error' => 'Choose a JPEG, PNG, or WebP image.'], 422);
+            }
+            $storage = __DIR__ . '/../storage/login-slides';
+            if (!is_dir($storage) && !mkdir($storage, 0750, true) && !is_dir($storage)) {
+                throw new RuntimeException('Login slideshow storage is unavailable.');
+            }
+            $id = uuid_v4();
+            $storedName = bin2hex(random_bytes(24)) . '.' . $extensions[$mime];
+            $target = $storage . '/' . $storedName;
+            if (!move_uploaded_file((string) $file['tmp_name'], $target)) {
+                throw new RuntimeException('The slideshow image could not be stored.');
+            }
+            $sortOrder = 0;
+            foreach ($existing as $settingValue) {
+                $sortOrder = max($sortOrder, (int) explode('|', (string) $settingValue, 2)[0]);
+            }
+            $settingKey = 'login_slide_' . $id;
+            try {
+                $insert = $pdo->prepare(
+                    'INSERT INTO system_settings (setting_key, setting_value, updated_by_user_id) VALUES (?, ?, ?)'
+                );
+                $insert->execute([$settingKey, ($sortOrder + 1) . '|' . $storedName, $actor['id']]);
+                audit_log($pdo, $actor['id'], 'login_slide.upload', 'login_slide', $id, null, ['mimeType' => $mime, 'size' => (int) $file['size']]);
+            } catch (Throwable $error) {
+                @unlink($target);
+                throw $error;
+            }
+            json_response(['success' => true, 'id' => $id], 201);
+        }
+        if ($action === 'remove') {
+            $id = required_string($input, 'id', 36, 'Slideshow image ID');
+            if (!preg_match('/^[0-9a-f-]{36}$/i', $id)) {
+                json_response(['error' => 'Invalid slideshow image ID.'], 422);
+            }
+            $settingKey = 'login_slide_' . $id;
+            $select = $pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1');
+            $select->execute([$settingKey]);
+            $settingValue = $select->fetchColumn();
+            if ($settingValue === false) {
+                json_response(['error' => 'Slideshow image not found.'], 404);
+            }
+            $delete = $pdo->prepare('DELETE FROM system_settings WHERE setting_key = ?');
+            $delete->execute([$settingKey]);
+            audit_log($pdo, $actor['id'], 'login_slide.remove', 'login_slide', $id, ['stored' => true], null);
+            [, $storedName] = array_pad(explode('|', (string) $settingValue, 2), 2, '');
+            $base = realpath(__DIR__ . '/../storage/login-slides');
+            $path = $base && $storedName !== '' ? realpath($base . DIRECTORY_SEPARATOR . basename($storedName)) : false;
+            if ($base && $path && str_starts_with($path, $base . DIRECTORY_SEPARATOR) && is_file($path)) {
+                @unlink($path);
+            }
+            json_response(['success' => true]);
+        }
+        json_response(['error' => 'Invalid login slideshow action.'], 400);
+    }
+
     if ($resource === 'users') {
         if ($action === 'request-address') {
             $actor = require_auth($pdo, ['resident']);
@@ -937,7 +1011,7 @@ try {
     }
 
     if ($resource === 'visitors') {
-        $actor = require_auth($pdo, ['admin', 'security']);
+        $actor = require_auth($pdo, ['security']);
         if ($action === 'scan-id') {
             $visitorName = required_string($input, 'visitorName', 120, 'Visitor name');
             $documentType = required_string($input, 'identityDocumentType', 40, 'ID type');
@@ -1137,7 +1211,7 @@ try {
         }
 
         if ($action === 'lookup') {
-            $actor = require_auth($pdo, ['admin', 'security']);
+            $actor = require_auth($pdo, ['security']);
             $code = required_visitor_pass_code($input);
             enforce_rate_limit($pdo, 'visitor-pass-lookup', $actor['id'], 60, 60, 60);
             $pass = fetch_row(
@@ -1160,7 +1234,7 @@ try {
         }
 
         if ($action === 'scan') {
-            $actor = require_auth($pdo, ['admin', 'security']);
+            $actor = require_auth($pdo, ['security']);
             $code = required_visitor_pass_code($input);
             enforce_rate_limit($pdo, 'visitor-pass-scan', $actor['id'], 60, 60, 60);
             $pdo->beginTransaction();
@@ -1234,7 +1308,7 @@ try {
         }
 
         if ($action === 'redeem') {
-            $actor = require_auth($pdo, ['admin', 'security']);
+            $actor = require_auth($pdo, ['security']);
             $code = required_visitor_pass_code($input);
             enforce_rate_limit($pdo, 'visitor-pass-redeem', $actor['id'], 30, 60, 60);
             $pdo->beginTransaction();
@@ -1294,7 +1368,13 @@ try {
             json_response(['error' => 'Invalid announcement action.'], 400);
         }
         $title = required_string($input, 'title', 180, 'Title');
-        $content = required_string($input, 'content', 10000, 'Content');
+        $content = (string) ($input['content'] ?? '');
+        if (trim($content) === '') {
+            json_response(['error' => 'Content is required.'], 422);
+        }
+        if (mb_strlen($content) > 10000) {
+            json_response(['error' => 'Content must not exceed 10000 characters.'], 422);
+        }
         $priority = require_choice($input, 'priority', ['normal', 'important', 'urgent']);
         $id = uuid_v4();
         $insert = $pdo->prepare(
@@ -1329,6 +1409,10 @@ try {
             }
 
             $facilityId = required_string($input, 'facilityId', 36, 'Facility');
+            $facility = fetch_row($pdo, 'SELECT facility_id, guest_bookable, is_active, open_time, close_time, reservation_buffer_minutes FROM facilities WHERE facility_id = ?', [$facilityId]);
+            if (!$facility || !(bool) $facility['is_active']) {
+                json_response(['error' => 'The selected facility is unavailable.'], 422);
+            }
             $date = require_iso_date($input, 'date');
             $manila = new DateTimeZone('Asia/Manila');
             $now = new DateTimeImmutable('now', $manila);
@@ -1347,10 +1431,17 @@ try {
             if ($endMinutes - $startMinutes < 30 || $startMinutes % 30 !== 0 || $endMinutes % 30 !== 0) {
                 json_response(['error' => 'Choose a start and end time at least 30 minutes apart, using 30-minute increments.'], 422);
             }
-            if ($startMinutes - 60 < 8 * 60 || $endMinutes + 60 > 20 * 60) {
-                json_response(['error' => 'Choose a time between 9:00 AM and 7:00 PM so the facility is available around your booking.'], 422);
+            [$openHour, $openMinute] = array_map('intval', explode(':', substr((string) $facility['open_time'], 0, 5)));
+            [$closeHour, $closeMinute] = array_map('intval', explode(':', substr((string) $facility['close_time'], 0, 5)));
+            $bufferMinutes = (int) $facility['reservation_buffer_minutes'];
+            $openingMinutes = $openHour * 60 + $openMinute;
+            $closingMinutes = $closeHour * 60 + $closeMinute;
+            if ($startMinutes < $openingMinutes || $endMinutes > $closingMinutes) {
+                $openLabel = (new DateTimeImmutable(sprintf('2000-01-01 %02d:%02d:00', $openHour, $openMinute), $manila))->format('g:i A');
+                $closeLabel = (new DateTimeImmutable(sprintf('2000-01-01 %02d:%02d:00', $closeHour, $closeMinute), $manila))->format('g:i A');
+                json_response(['error' => "Choose a time within this facility's operating hours ({$openLabel}–{$closeLabel})."], 422);
             }
-            $busyStartsAt = (new DateTimeImmutable($date . ' 00:00:00', $manila))->modify('+' . ($startMinutes - 60) . ' minutes');
+            $busyStartsAt = (new DateTimeImmutable($date . ' 00:00:00', $manila))->modify('+' . ($startMinutes - $bufferMinutes) . ' minutes');
             if ($busyStartsAt < $now) {
                 json_response(['error' => 'That time is no longer available. Choose a later time.'], 422);
             }
@@ -1367,11 +1458,6 @@ try {
             if (!isset($_FILES['proof']) || $_FILES['proof']['error'] !== UPLOAD_ERR_OK) {
                 json_response(['error' => 'Upload a screenshot of the down-payment transaction.'], 422);
             }
-            $facility = fetch_row($pdo, 'SELECT facility_id, guest_bookable, is_active FROM facilities WHERE facility_id = ?', [$facilityId]);
-            if (!$facility || !(bool) $facility['is_active']) {
-                json_response(['error' => 'The selected facility is unavailable.'], 422);
-            }
-
             $homeownerId = null;
             $requesterType = 'guest';
             $requesterName = '';
@@ -1424,7 +1510,7 @@ try {
                         $existing['end_time'] !== null ? (string) $existing['end_time'] : null,
                         (string) $existing['time_slot']
                     );
-                    if ($existingRange === null || ($startMinutes - 60 < $existingRange[1] + 60 && $endMinutes + 60 > $existingRange[0] - 60)) {
+                    if ($existingRange === null || ($startMinutes - $bufferMinutes < $existingRange[1] + $bufferMinutes && $endMinutes + $bufferMinutes > $existingRange[0] - $bufferMinutes)) {
                         $hasConflict = true;
                         break;
                     }
@@ -1983,6 +2069,21 @@ try {
             json_response(['error' => 'Enter a valid facility capacity.'], 422);
         }
         $rate = required_string($input, 'rate', 80, 'Rate label');
+        $openTime = (string) ($input['openTime'] ?? '08:00');
+        $closeTime = (string) ($input['closeTime'] ?? '21:00');
+        $bufferMinutes = filter_var($input['reservationBufferMinutes'] ?? 60, FILTER_VALIDATE_INT);
+        if ($bufferMinutes === false || $bufferMinutes < 0 || $bufferMinutes > 240 || $bufferMinutes % 15 !== 0) {
+            json_response(['error' => 'Setup and cleanup buffer must be from 0 to 240 minutes in 15-minute increments.'], 422);
+        }
+        if (!preg_match('/^(?:[01]\d|2[0-3]):(?:00|30)$/', $openTime)
+            || !preg_match('/^(?:[01]\d|2[0-3]):(?:00|30)$/', $closeTime)) {
+            json_response(['error' => 'Opening and closing times must use valid 30-minute increments.'], 422);
+        }
+        [$openHour, $openMinute] = array_map('intval', explode(':', $openTime));
+        [$closeHour, $closeMinute] = array_map('intval', explode(':', $closeTime));
+        if ($closeHour * 60 + $closeMinute <= $openHour * 60 + $openMinute) {
+            json_response(['error' => 'Closing time must be later than opening time.'], 422);
+        }
         $imagePositionY = filter_var($input['imagePositionY'] ?? 50, FILTER_VALIDATE_INT);
         if ($imagePositionY === false || $imagePositionY < 0 || $imagePositionY > 100) {
             json_response(['error' => 'Image position must be between 0 and 100.'], 422);
@@ -2018,20 +2119,20 @@ try {
             if (!$before) json_response(['error' => 'Facility not found.'], 404);
             $imagePath = $newImagePath ?? ($before['image_path'] ?? null);
             $update = $pdo->prepare(
-                'UPDATE facilities SET name = ?, description = ?, capacity = ?, rate_label = ?, image_path = ?, image_position_y = ?, guest_bookable = ?, is_active = ? WHERE facility_id = ?'
+                'UPDATE facilities SET name = ?, description = ?, capacity = ?, rate_label = ?, open_time = ?, close_time = ?, reservation_buffer_minutes = ?, image_path = ?, image_position_y = ?, guest_bookable = ?, is_active = ? WHERE facility_id = ?'
             );
-            $update->execute([$name, $description, $capacity, $rate, $imagePath, $imagePositionY, (int) $guestBookable, (int) $isActive, $id]);
+            $update->execute([$name, $description, $capacity, $rate, $openTime, $closeTime, $bufferMinutes, $imagePath, $imagePositionY, (int) $guestBookable, (int) $isActive, $id]);
             if ($newImagePath && !empty($before['image_path'])) @unlink(__DIR__ . '/../storage/facility-images/' . basename($before['image_path']));
         } else {
             $id = uuid_v4();
             $before = null;
             $insert = $pdo->prepare(
-                'INSERT INTO facilities (facility_id, name, description, capacity, rate_label, image_path, image_position_y, guest_bookable, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO facilities (facility_id, name, description, capacity, rate_label, open_time, close_time, reservation_buffer_minutes, image_path, image_position_y, guest_bookable, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
-            $insert->execute([$id, $name, $description, $capacity, $rate, $newImagePath, $imagePositionY, (int) $guestBookable, (int) $isActive]);
+            $insert->execute([$id, $name, $description, $capacity, $rate, $openTime, $closeTime, $bufferMinutes, $newImagePath, $imagePositionY, (int) $guestBookable, (int) $isActive]);
         }
         audit_log($pdo, $actor['id'], 'facility.save', 'facility', $id, $before, [
-            'name' => $name, 'capacity' => $capacity, 'rate' => $rate, 'imagePositionY' => $imagePositionY, 'hasImage' => (bool) ($newImagePath ?? ($before['image_path'] ?? null)), 'guestBookable' => $guestBookable, 'isActive' => $isActive,
+            'name' => $name, 'capacity' => $capacity, 'rate' => $rate, 'openTime' => $openTime, 'closeTime' => $closeTime, 'reservationBufferMinutes' => $bufferMinutes, 'imagePositionY' => $imagePositionY, 'hasImage' => (bool) ($newImagePath ?? ($before['image_path'] ?? null)), 'guestBookable' => $guestBookable, 'isActive' => $isActive,
         ]);
         json_response(['success' => true, 'id' => $id]);
     }

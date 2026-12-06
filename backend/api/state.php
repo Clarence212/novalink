@@ -18,11 +18,13 @@ try {
         $from = $month . '-01';
         $until = (new DateTimeImmutable($from, new DateTimeZone('Asia/Manila')))->modify('+1 month')->format('Y-m-d');
         $statement = $pdo->prepare(
-            "SELECT facility_id, reservation_date, start_time, end_time, time_slot
-             FROM facility_reservations
-             WHERE reservation_date >= ? AND reservation_date < ?
-               AND status IN ('pending', 'approved')
-             ORDER BY reservation_date, start_time"
+            "SELECT fr.facility_id, fr.reservation_date, fr.start_time, fr.end_time, fr.time_slot,
+                    f.open_time, f.close_time, f.reservation_buffer_minutes
+             FROM facility_reservations fr
+             INNER JOIN facilities f ON f.facility_id = fr.facility_id
+             WHERE fr.reservation_date >= ? AND fr.reservation_date < ?
+               AND fr.status IN ('pending', 'approved')
+             ORDER BY fr.reservation_date, fr.start_time"
         );
         $statement->execute([$from, $until]);
         $availability = [];
@@ -32,8 +34,13 @@ try {
                 $reservation['end_time'] !== null ? (string) $reservation['end_time'] : null,
                 (string) $reservation['time_slot']
             );
-            $start = $range === null ? 8 * 60 : max(8 * 60, $range[0] - 60);
-            $end = $range === null ? 20 * 60 : min(20 * 60, $range[1] + 60);
+            [$openHour, $openMinute] = array_map('intval', explode(':', substr((string) $reservation['open_time'], 0, 5)));
+            [$closeHour, $closeMinute] = array_map('intval', explode(':', substr((string) $reservation['close_time'], 0, 5)));
+            $opening = $openHour * 60 + $openMinute;
+            $closing = $closeHour * 60 + $closeMinute;
+            $bufferMinutes = (int) $reservation['reservation_buffer_minutes'];
+            $start = $range === null ? $opening : max(0, $range[0] - $bufferMinutes);
+            $end = $range === null ? $closing : min(1440, $range[1] + $bufferMinutes);
             $facilityId = (string) $reservation['facility_id'];
             $date = (string) $reservation['reservation_date'];
             $availability[$facilityId][$date][] = ['start' => $start, 'end' => $end];
@@ -66,6 +73,7 @@ try {
             'success' => true,
             'facilities' => fetch_facilities($pdo, false, true),
             'paymentQRCode' => fetch_payment_qr($pdo),
+            'loginSlides' => fetch_login_slides($pdo),
             'reservationDepositAmount' => (float) system_setting($pdo, 'reservation_deposit_amount', '500.00'),
         ]);
     }

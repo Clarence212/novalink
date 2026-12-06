@@ -59,6 +59,8 @@ Migrations `008_facility_images.sql` and `009_facility_image_position.sql` add f
 
 Migration `010_reservation_refunds.sql` requires administrators to record the full down-payment refund reference and screenshot before declining a pending reservation. The transfer is made through the configured payment service outside NovaLink.
 
+Migration `013_facility_operating_hours.sql` adds editable opening and closing hours for each facility. Existing facilities default to 8:00 AM–9:00 PM; administrators can adjust their individual hours in facility settings.
+
 ## Create the first administrator
 
 There is no seeded account. Run this on the server after importing the schema:

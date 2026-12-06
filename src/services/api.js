@@ -163,6 +163,14 @@ export async function apiUploadFacility(payload) {
   return request('records.php', { method: 'POST', formData: data });
 }
 
+export async function apiUploadLoginSlide(image) {
+  const data = new FormData();
+  data.append('resource', 'login-slides');
+  data.append('action', 'add');
+  data.append('image', image);
+  return request('records.php', { method: 'POST', formData: data });
+}
+
 export async function apiAction(resource, action, payload = {}) {
   return request('records.php', {
     method: 'POST',

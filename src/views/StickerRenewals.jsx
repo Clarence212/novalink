@@ -4,8 +4,9 @@ import { ClipboardList, CheckCircle, XCircle, Plus } from 'lucide-react';
 import { ConfirmDialog, EmptyState, PageHeader } from '../components/ui/Primitives';
 
 const statusBadge = (s) => {
-  const m = { pending: 'bg-amber-900/60 text-amber-400', approved: 'bg-emerald-900/60 text-emerald-400', rejected: 'bg-red-900/60 text-red-400' };
-  return <span className={`text-[10px] px-2 py-0.5 rounded-md font-semibold ${m[s] || 'bg-slate-700 text-slate-400'}`}>{s}</span>;
+  const m = { pending: 'border-amber-200 bg-amber-50 text-amber-800', approved: 'border-emerald-200 bg-emerald-50 text-emerald-800', rejected: 'border-red-200 bg-red-50 text-red-800' };
+  const label = { pending: 'Awaiting review', approved: 'Approved', rejected: 'Needs changes' }[s] || s;
+  return <span className={`inline-flex rounded-full border px-3 py-1.5 text-sm font-bold ${m[s] || 'border-slate-200 bg-slate-100 text-slate-700'}`}>{label}</span>;
 };
 
 export const StickerRenewals = () => {
@@ -33,58 +34,59 @@ export const StickerRenewals = () => {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
+    <div className="resident-feature-page mx-auto max-w-7xl space-y-7 p-5 sm:p-8">
       <PageHeader eyebrow="Vehicle access" title="HOA Vehicle Sticker Renewals" description={isAdmin ? 'Review and process vehicle-sticker renewal requests.' : 'Request sticker renewals for your approved registered vehicles.'} />
 
+      {!isAdmin && <section className="resident-feature-banner flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7"><div className="flex items-start gap-4"><span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white text-blue-700 shadow-sm"><ClipboardList className="h-7 w-7" /></span><div><h2 className="text-xl font-extrabold text-slate-900">Keep your vehicle sticker current</h2><p className="mt-1 max-w-2xl text-base leading-7 text-slate-700">Choose an approved vehicle to request a sticker for the active renewal period.</p></div></div><div className="rounded-2xl border border-white/80 bg-white/85 px-5 py-3"><p className="text-sm font-bold uppercase tracking-wide text-slate-600">Active period</p><p className="mt-1 text-xl font-extrabold text-blue-900">{stickerRenewalPeriod || 'Not set'}</p></div></section>}
+
       {isAdmin && (
-        <form onSubmit={async event => { event.preventDefault(); await setStickerRenewalPeriod(periodInput || stickerRenewalPeriod); }} className="flex items-end gap-3 bg-slate-800 border border-slate-700 rounded-2xl p-4">
-          <label className="flex-1 max-w-xs">
-            <span className="block text-xs font-medium text-slate-400 mb-1">Active Renewal Period</span>
+        <form onSubmit={async event => { event.preventDefault(); await setStickerRenewalPeriod(periodInput || stickerRenewalPeriod); }} className="resident-feature-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-end sm:p-6">
+          <label className="w-full max-w-sm">
+            <span className="mb-2 block text-base font-bold text-slate-700">Active renewal period</span>
             <input type="text" required pattern="\d{4}-\d{4}" placeholder="2026-2027" value={periodInput || stickerRenewalPeriod}
-              onChange={event => setPeriodInput(event.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-700 border border-slate-600 text-xs text-slate-200" />
+              onChange={event => setPeriodInput(event.target.value)} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900" />
           </label>
-          <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Update Period</button>
+          <button type="submit" className="min-h-12 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white hover:bg-blue-800">Update period</button>
         </form>
       )}
 
       {}
       {!isAdmin && (
-        <div>
-          <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Your Eligible Vehicles</h3>
+        <section className="space-y-4">
+          <div><p className="ui-eyebrow">Ready for renewal</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">Your eligible vehicles</h2></div>
           {myVehicles.length === 0 ? (
-            <div className="p-4 rounded-2xl bg-slate-800 border border-slate-700 text-xs text-slate-400">
-              No approved vehicles on record. Submit vehicle information first.
-            </div>
+            <div className="resident-feature-panel"><EmptyState icon={ClipboardList} title="No approved vehicles yet" description="Register a vehicle and wait for HOA approval. It will appear here when it is ready for sticker renewal." /></div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid gap-4 xl:grid-cols-2">
               {myVehicles.map(v => {
                 const hasPendingRenewal = stickerRenewals.some(r => r.vehicleId === v.id && r.renewalPeriod === stickerRenewalPeriod && r.status === 'pending');
                 const hasApproved = stickerRenewals.some(r => r.vehicleId === v.id && r.renewalPeriod === stickerRenewalPeriod && r.status === 'approved');
                 return (
-                  <div key={v.id} className="bg-slate-800 border border-slate-700 rounded-2xl p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-bold text-slate-200">{v.makeModel}</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">{v.plateNumber} · {v.color} · {v.vehicleType}</div>
-                      {hasApproved && <div className="text-[10px] text-emerald-400 mt-0.5">✓ Active sticker for {stickerRenewalPeriod}</div>}
-                      {hasPendingRenewal && <div className="text-[10px] text-amber-400 mt-0.5">Renewal request pending...</div>}
-                    </div>
-                    {!hasPendingRenewal && !hasApproved && (
-                      <button onClick={() => handleRequest(v.id)} className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600/80 hover:bg-blue-600 text-white text-xs font-semibold transition shrink-0">
-                        <Plus className="w-3 h-3" /> Renew
-                      </button>
-                    )}
-                  </div>
+                  <article key={v.id} className="resident-feature-panel flex flex-col justify-between gap-5 p-5 sm:flex-row sm:items-center sm:p-6">
+                    <div className="flex items-start gap-4"><span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><ClipboardList className="h-7 w-7" /></span><div><h3 className="text-xl font-extrabold text-slate-950">{v.makeModel || v.vehicleType}</h3><p className="mt-1 font-mono text-lg font-bold tracking-wide text-slate-800">{v.plateNumber}</p><p className="mt-1 text-base text-slate-600">{v.color} · {v.vehicleType}</p>
+                      {hasApproved && <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800"><CheckCircle className="h-4 w-4" /> Active for {stickerRenewalPeriod}</div>}
+                      {hasPendingRenewal && <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-900"><ClipboardList className="h-4 w-4" /> Request awaiting review</div>}
+                    </div></div>
+                    {!hasPendingRenewal && !hasApproved && <button type="button" onClick={() => handleRequest(v.id)} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white shadow-sm transition hover:bg-blue-800"><Plus className="h-5 w-5" /> Request sticker</button>}
+                    {hasApproved && <span className="text-base font-bold text-emerald-800">Renewed</span>}
+                  </article>
                 );
               })}
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {}
-      <div className="bg-slate-800 border border-slate-700 rounded-2xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-700">
-          <h3 className="text-sm font-bold text-slate-200">{isAdmin ? 'All Renewal Requests' : 'My Renewal Requests'}</h3>
+      {!isAdmin ? <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="ui-eyebrow">Request tracking</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">Renewal history</h2></div><span className="rounded-full border border-blue-100 bg-white px-4 py-2 text-base font-bold text-blue-800">{myRenewals.length} {myRenewals.length === 1 ? 'request' : 'requests'}</span></div>
+        {myRenewals.length === 0 ? <div className="resident-feature-panel"><EmptyState icon={ClipboardList} title="No renewal requests yet" description="Requests you submit and their review decisions will appear here." /></div> : <div className="grid gap-4 xl:grid-cols-2">{myRenewals.map((renewal) => {
+          const vehicle = vehicles.find((item) => item.id === renewal.vehicleId);
+          return <article key={renewal.id} className="resident-feature-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6"><div className="flex items-start gap-4"><span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${renewal.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : renewal.status === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}><ClipboardList className="h-6 w-6" /></span><div><h3 className="text-lg font-extrabold text-slate-950">{vehicle?.makeModel || 'Registered vehicle'}</h3><p className="mt-1 font-mono text-base font-bold text-slate-700">{vehicle?.plateNumber || 'No plate number'}</p><p className="mt-2 text-base text-slate-600">Renewal period: <strong className="text-slate-900">{renewal.renewalPeriod}</strong></p><p className="mt-1 text-sm text-slate-600">Submitted {renewal.requestedAt}</p>{renewal.stickerNumber && <p className="mt-3 text-base font-semibold text-slate-700">Sticker number: <span className="font-mono font-bold text-slate-950">{renewal.stickerNumber}</span></p>}</div></div>{statusBadge(renewal.status)}</article>;
+        })}</div>}
+      </section> : <div className="resident-feature-panel overflow-hidden">
+        <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
+          <h3 className="text-xl font-extrabold text-slate-900">All renewal requests</h3>
         </div>
         <table data-responsive-table="true" className="w-full min-w-[950px] text-xs">
           <thead>
@@ -134,7 +136,7 @@ export const StickerRenewals = () => {
             )}
           </tbody>
         </table>
-      </div>
+      </div>}
       <ConfirmDialog
         open={Boolean(confirmation)}
         title={`${confirmation?.status === 'approved' ? 'Approve' : 'Reject'} this sticker request?`}

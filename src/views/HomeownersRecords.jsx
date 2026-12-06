@@ -309,37 +309,39 @@ export const HomeownersRecords = () => {
 
       {editingRecord && (
         <div className="ui-modal-backdrop" role="presentation">
-          <form onSubmit={handleSave} className="ui-modal relative max-w-lg space-y-4" role="dialog" aria-modal="true" aria-labelledby="homeowner-form-title">
+          <form onSubmit={handleSave} className="ui-modal relative max-h-[92vh] max-w-5xl space-y-6 overflow-y-auto p-6 sm:p-8" role="dialog" aria-modal="true" aria-labelledby="homeowner-form-title">
             <button type="button" onClick={() => setEditingRecord(null)} className="absolute top-5 right-5 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            <div>
-              <h3 id="homeowner-form-title" className="text-lg font-bold text-slate-100">{editingRecord === 'new' ? 'Add Homeowner Record' : 'Edit Homeowner Record'}</h3>
-              <p className="text-xs text-slate-400 mt-1">Use the exact registered email and block/lot so resident self-registration can be matched securely.</p>
-              {createForResidentId && <p className="mt-2 text-xs text-blue-300">This record will be linked to {users.find(user => user.id === createForResidentId)?.fullName} after it is saved.</p>}
+            <div className="pr-10">
+              <h3 id="homeowner-form-title" className="text-2xl font-bold text-slate-100">{editingRecord === 'new' ? 'Add Homeowner Record' : 'Edit Homeowner Record'}</h3>
+              <p className="mt-2 text-base leading-7 text-slate-500">Use the exact registered email and block/lot so resident self-registration can be matched securely.</p>
+              {createForResidentId && <p className="mt-2 text-base text-blue-700">This record will be linked to {users.find(user => user.id === createForResidentId)?.fullName} after it is saved.</p>}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[
-                ['ownerName', 'Owner Name'], ['blockLot', 'Block & Lot'], ['street', 'Street'],
-                ['contactNumber', 'Contact Number'], ['email', 'Email Address'],
-              ].map(([key, label]) => (
-                <label key={key} className={key === 'email' ? 'sm:col-span-2' : ''}>
-                  <span className="block text-xs font-semibold text-slate-300 mb-1">{label}</span>
-                  <input type={key === 'email' ? 'email' : 'text'} required value={recordForm[key]}
-                    onChange={event => setRecordForm({ ...recordForm, [key]: event.target.value })}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500" />
-                </label>
-              ))}
+            <div className="grid gap-7 lg:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
+              <div className="grid content-start gap-5 sm:grid-cols-2">
+                {[
+                  ['ownerName', 'Owner Name'], ['blockLot', 'Block & Lot'], ['street', 'Street'],
+                  ['contactNumber', 'Contact Number'], ['email', 'Email Address'],
+                ].map(([key, label]) => (
+                  <label key={key} className={key === 'email' ? 'sm:col-span-2' : ''}>
+                    <span className="mb-2 block text-base font-semibold text-slate-700">{label}</span>
+                    <input type={key === 'email' ? 'email' : 'text'} required value={recordForm[key]}
+                      onChange={event => setRecordForm({ ...recordForm, [key]: event.target.value })}
+                      className="ui-input min-h-14 text-base" />
+                  </label>
+                ))}
+              </div>
+              <label className="block rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                <span className="mb-2 block text-base font-bold text-slate-700">Household Occupants</span>
+                <textarea rows={8} value={recordForm.occupantsText}
+                  onChange={event => setRecordForm({ ...recordForm, occupantsText: event.target.value })}
+                  placeholder={'One per line: Full Name | Relationship\nExample: Maria Dela Cruz | Spouse'}
+                  className="ui-input resize-y text-base leading-7" />
+                <span className="mt-2 block text-sm leading-6 text-slate-500">Every non-empty line must contain a name, a vertical bar, and a relationship.</span>
+              </label>
             </div>
-            <label>
-              <span className="block text-xs font-semibold text-slate-300 mb-1">Household Occupants</span>
-              <textarea rows={4} value={recordForm.occupantsText}
-                onChange={event => setRecordForm({ ...recordForm, occupantsText: event.target.value })}
-                placeholder={'One per line: Full Name | Relationship\nExample: Maria Dela Cruz | Spouse'}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500" />
-              <span className="text-[10px] text-slate-500">Every non-empty line must contain a name, a vertical bar, and a relationship.</span>
-            </label>
-            <div className="flex gap-3 pt-1">
-              <button type="button" onClick={() => setEditingRecord(null)} className="flex-1 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-xs font-semibold">Cancel</button>
-              <button type="submit" className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Save Record</button>
+            <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end">
+              <button type="button" onClick={() => setEditingRecord(null)} className="min-h-12 min-w-32 rounded-xl border border-slate-300 bg-white px-5 py-3 text-base font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+              <button type="submit" className="min-h-12 min-w-40 rounded-xl bg-blue-700 px-6 py-3 text-base font-bold text-white hover:bg-blue-800">Save Record</button>
             </div>
           </form>
         </div>

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { apiFetchFacilityAvailability, apiSendOtp, apiVerifyOtp } from '../services/api';
 import { SiteFooter } from '../components/SiteFooter';
+import { TimeEntry } from '../components/TimeEntry';
 
 const monthNames = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -36,10 +37,10 @@ const displayTime = (value) => {
   const date = new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60);
   return date.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 };
-const conflictsWithBusyTime = (start, end, blocked) => blocked.some((range) => (
-  start - 60 < timeToMinutes(range.end) && end + 60 > timeToMinutes(range.start)
+const conflictsWithBusyTime = (start, end, blocked, bufferMinutes = 60) => blocked.some((range) => (
+  start - bufferMinutes < timeToMinutes(range.end) && end + bufferMinutes > timeToMinutes(range.start)
 ));
-const timeChoices = Array.from({ length: 21 }, (_, index) => minutesToTime(9 * 60 + index * 30));
+const timeChoices = Array.from({ length: 48 }, (_, index) => minutesToTime(index * 30));
 
 const toDateKey = (date) => {
   const year = date.getFullYear();
@@ -126,6 +127,9 @@ export const GuestModeView = () => {
   const todayKey = manilaDateKey();
   const availabilityMonth = `${calendarMonth.getFullYear()}-${String(calendarMonth.getMonth() + 1).padStart(2, '0')}`;
   const busyTimes = availability?.[String(form.facilityId)]?.[form.date] || [];
+  const openingMinutes = timeToMinutes(selectedFacility?.openTime || '08:00');
+  const closingMinutes = timeToMinutes(selectedFacility?.closeTime || '21:00');
+  const bufferMinutes = Number(selectedFacility?.reservationBufferMinutes ?? 60);
 
   useEffect(() => {
     let active = true;
@@ -149,9 +153,10 @@ export const GuestModeView = () => {
   }, []);
 
   const earliestStartTime = (dateKey) => {
-    let minutes = 9 * 60;
+    let minutes = openingMinutes;
     if (dateKey === todayKey) {
-      const currentMinutes = manilaCurrentMinutes(new Date(clockTick)) + 60;
+      // Leave one extra minute so a request cannot reach the server after its setup window has begun.
+      const currentMinutes = manilaCurrentMinutes(new Date(clockTick)) + bufferMinutes + 1;
       minutes = Math.max(minutes, Math.ceil(currentMinutes / 30) * 30);
     }
     return minutesToTime(minutes);
@@ -161,29 +166,31 @@ export const GuestModeView = () => {
     if (dateKey < todayKey || availabilityLoading || availabilityError) return false;
     const blocked = availability?.[String(form.facilityId)]?.[dateKey] || [];
     const earliest = timeToMinutes(earliestStartTime(dateKey));
-    for (let start = earliest; start + 30 <= 19 * 60; start += 30) {
-      if (!conflictsWithBusyTime(start, start + 30, blocked)) return true;
+    for (let start = earliest; start + 30 <= closingMinutes; start += 30) {
+      if (!conflictsWithBusyTime(start, start + 30, blocked, bufferMinutes)) return true;
     }
     return false;
   };
 
-  const selectedTimeUnavailable = (() => {
-    const start = timeToMinutes(form.startTime);
-    const end = timeToMinutes(form.endTime);
-    if (start === null || end === null || end <= start || !form.date) return false;
-    if (form.date === todayKey && start < timeToMinutes(earliestStartTime(form.date))) return true;
-    return conflictsWithBusyTime(start, end, busyTimes);
-  })();
   const availableStartTimes = timeChoices.filter((value) => {
     const minutes = timeToMinutes(value);
-    return minutes < 19 * 60 && minutes >= timeToMinutes(form.date ? earliestStartTime(form.date) : '09:00')
-      && !conflictsWithBusyTime(minutes, minutes + 30, busyTimes);
+    return minutes < closingMinutes && minutes >= timeToMinutes(form.date ? earliestStartTime(form.date) : minutesToTime(openingMinutes))
+      && !conflictsWithBusyTime(minutes, minutes + 30, busyTimes, bufferMinutes);
   });
   const availableEndTimes = timeChoices.filter((value) => {
     const end = timeToMinutes(value);
     const start = timeToMinutes(form.startTime);
-    return start !== null && end > start && !conflictsWithBusyTime(start, end, busyTimes);
+    return start !== null && end > start && end <= closingMinutes && !conflictsWithBusyTime(start, end, busyTimes, bufferMinutes);
   });
+  const selectedTimeUnavailable = (() => {
+    const start = timeToMinutes(form.startTime);
+    const end = timeToMinutes(form.endTime);
+    if (start !== null && (!form.date || !availableStartTimes.includes(form.startTime))) return true;
+    if (start === null || end === null) return false;
+    if (end <= start || start < openingMinutes || end > closingMinutes || !availableEndTimes.includes(form.endTime)) return true;
+    if (form.date === todayKey && start < timeToMinutes(earliestStartTime(form.date))) return true;
+    return conflictsWithBusyTime(start, end, busyTimes, bufferMinutes);
+  })();
   const reservationRequirements = [];
   if (!form.facilityId) reservationRequirements.push('Choose a facility.');
   if (!form.date) reservationRequirements.push('Choose an available date.');
@@ -671,6 +678,9 @@ export const GuestModeView = () => {
                                     ? `Rate: ${facility.rate}`
                                     : 'Rate shown during approval'}
                                 </p>
+                                <p className="mt-2 text-sm font-semibold text-slate-600">
+                                  Open {displayTime(facility.openTime || '08:00')} – close {displayTime(facility.closeTime || '21:00')} · {Number(facility.reservationBufferMinutes ?? 60)} min setup/cleanup
+                                </p>
                               </div>
                             </button>
                           );
@@ -807,27 +817,29 @@ export const GuestModeView = () => {
                             <p className="mt-1 text-base text-slate-500">
                               {form.date
                                 ? formatDate(form.date)
-                                : 'Select an available date. Reservations are between 9:00 AM and 7:00 PM.'}
+                                : `Select a date. ${selectedFacility?.name || 'This facility'} is open ${displayTime(selectedFacility?.openTime || '08:00')} to ${displayTime(selectedFacility?.closeTime || '21:00')}.`}
                             </p>
-                            {form.date && !isDayAvailable(form.date) && <p className="mt-2 text-base font-bold text-red-700">No booking time is available on this date.</p>}
+                            {form.date && !isDayAvailable(form.date) && <p className="mt-2 text-base font-bold text-red-700">{form.date === todayKey ? `No same-day times remain. Reservations need ${bufferMinutes} minutes for setup and must start before the facility closes. Choose another date or facility.` : 'No booking time is available on this date.'}</p>}
 
                             {!form.date ? (
                               <div className="mt-3 rounded-xl border border-dashed border-slate-200 px-3 py-5 text-center text-base text-slate-400">
                                 Select a date to choose your reservation time.
                               </div>
                             ) : (
-                              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          <div className="mt-3 grid gap-3 sm:grid-cols-2">
                                 <label className="text-base font-semibold text-slate-800">Start time
-                                  <select required disabled={availabilityLoading || availabilityError || !availableStartTimes.length} value={form.startTime} onChange={(event) => setForm((previous) => ({ ...previous, startTime: event.target.value, endTime: '' }))} className={`${inputClass} mt-2 !text-black`}><option value="">Select a start time</option>{availableStartTimes.map((value) => <option key={value} value={value}>{displayTime(value)}</option>)}</select>
+                                  <TimeEntry className="mt-2" disabled={availabilityLoading || availabilityError || !availableStartTimes.length} value={form.startTime} onChange={(value) => setForm((previous) => ({ ...previous, startTime: value, endTime: '' }))} />
                                 </label>
                                 <label className="text-base font-semibold text-slate-800">End time
-                                  <select required disabled={!form.startTime || availabilityLoading || availabilityError || !availableEndTimes.length} value={form.endTime} onChange={(event) => setForm((previous) => ({ ...previous, endTime: event.target.value }))} className={`${inputClass} mt-2 !text-black`}><option value="">Select an end time</option>{availableEndTimes.map((value) => <option key={value} value={value}>{displayTime(value)}</option>)}</select>
+                                  <TimeEntry className="mt-2" disabled={!form.startTime || availabilityLoading || availabilityError || !availableEndTimes.length} value={form.endTime} onChange={(value) => setForm((previous) => ({ ...previous, endTime: value }))} />
                                 </label>
                                 {!availableStartTimes.length && !availabilityLoading && form.date && <p className="text-base font-semibold text-red-700 sm:col-span-2">No time choices are available for this date.</p>}
+                                <p className="text-sm text-slate-500 sm:col-span-2">Type an hour and minutes, then choose AM or PM. Use 30-minute increments.</p>
                               </div>
                             )}
 
-                            {form.date && busyTimes.length > 0 && <div className="mt-4 border-t border-slate-100 pt-3"><p className="text-sm font-semibold text-slate-700">Unavailable times</p><ul className="mt-1 space-y-1">{busyTimes.map((range) => <li key={`${range.start}-${range.end}`} className="text-base font-bold text-red-700">{displayTime(range.start)} – {displayTime(range.end)}</li>)}</ul></div>}
+                            {form.startTime && form.endTime && <div className="mt-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-base leading-7 text-blue-950"><p className="font-bold">Setup and cleanup time is added automatically</p><p className="mt-1">Your reservation stays {displayTime(form.startTime)}–{displayTime(form.endTime)}. The facility is unavailable from {displayTime(minutesToTime(Math.max(0, timeToMinutes(form.startTime) - bufferMinutes)))} to {displayTime(minutesToTime(Math.min(1440, timeToMinutes(form.endTime) + bufferMinutes)))} ({bufferMinutes} minutes before and after).</p></div>}
+                            {form.date && busyTimes.length > 0 && <div className="mt-4 border-t border-slate-100 pt-3"><p className="text-sm font-semibold text-slate-700">Unavailable, including setup and cleanup</p><ul className="mt-2 space-y-1">{busyTimes.map((range) => <li key={`${range.start}-${range.end}`} className="text-base font-bold text-red-700">{displayTime(range.start)} – {displayTime(range.end)}</li>)}</ul></div>}
                             {selectedTimeUnavailable && <p className="mt-3 text-base font-bold text-red-700">That start time has passed or overlaps an unavailable period. Choose another time.</p>}
 
                             <p className="mt-3 text-base leading-relaxed text-slate-500">

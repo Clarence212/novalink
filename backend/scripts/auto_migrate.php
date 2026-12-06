@@ -21,7 +21,7 @@ $requirements = [
     'homeowner_supporting_files' => ['file_id', 'homeowner_id', 'original_name', 'stored_name', 'mime_type', 'file_size', 'uploaded_by_user_id', 'uploaded_at'],
     'vehicles' => ['vehicle_id', 'homeowner_id', 'submitted_by_user_id', 'reviewed_by_user_id', 'vehicle_type', 'make_model', 'plate_number', 'color', 'approval_status', 'reviewed_at', 'created_at', 'updated_at'],
     'vehicle_sticker_renewals' => ['renewal_id', 'vehicle_id', 'homeowner_id', 'requested_by_user_id', 'reviewed_by_user_id', 'renewal_period', 'status', 'sticker_number', 'requested_at', 'reviewed_at'],
-    'facilities' => ['facility_id', 'name', 'description', 'capacity', 'rate_label', 'image_path', 'image_position_y', 'guest_bookable', 'is_active', 'created_at', 'updated_at'],
+    'facilities' => ['facility_id', 'name', 'description', 'capacity', 'rate_label', 'open_time', 'close_time', 'reservation_buffer_minutes', 'image_path', 'image_position_y', 'guest_bookable', 'is_active', 'created_at', 'updated_at'],
     'guest_profiles' => ['guest_id', 'full_name', 'email', 'contact_number', 'email_verified_at', 'created_at'],
     'facility_reservations' => ['reservation_id', 'facility_id', 'homeowner_id', 'guest_id', 'requester_type', 'requester_name', 'requester_email', 'reservation_date', 'time_slot', 'start_time', 'end_time', 'purpose', 'deposit_amount', 'payment_reference', 'proof_stored_name', 'proof_original_name', 'proof_mime_type', 'proof_file_size', 'cancellation_reason', 'refund_reference', 'refund_stored_name', 'refund_original_name', 'refund_mime_type', 'refund_file_size', 'status', 'reviewed_by_user_id', 'reviewed_at', 'created_at', 'updated_at'],
     'dues' => ['dues_id', 'homeowner_id', 'billing_month', 'amount_due', 'penalty_amount', 'due_date', 'status', 'created_at', 'updated_at'],
@@ -123,6 +123,14 @@ try {
         $migration->execute(['012_visitor_qr_id_checkin']);
         if ((int) $migration->fetchColumn() !== 1) {
             $errors[] = 'missing schema migration 012_visitor_qr_id_checkin';
+        }
+        $migration->execute(['013_facility_operating_hours']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 013_facility_operating_hours';
+        }
+        $migration->execute(['014_facility_reservation_buffer']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 014_facility_reservation_buffer';
         }
     }
 

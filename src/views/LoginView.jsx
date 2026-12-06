@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Bell,
   Check,
   CheckCircle2,
   Circle,
@@ -13,9 +12,7 @@ import {
   Lock,
   Mail,
   RefreshCw,
-  ShieldCheck,
   UserCheck,
-  Users,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -39,7 +36,7 @@ export const LoginView = ({
   connectionError = '',
   onRetryConnection,
 }) => {
-  const { login, setIsGuestMode, showToast, createUserAccount, updatePassword } = useApp();
+  const { login, loginSlides = [], setIsGuestMode, showToast, createUserAccount, updatePassword } = useApp();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -71,6 +68,16 @@ export const LoginView = ({
   const [resetVerificationToken, setResetVerificationToken] = useState('');
   const [accountVerificationEmail, setAccountVerificationEmail] = useState('');
   const [accountVerificationOtp, setAccountVerificationOtp] = useState('');
+  const [activeLoginSlide, setActiveLoginSlide] = useState(0);
+
+  useEffect(() => {
+    setActiveLoginSlide(0);
+    if (loginSlides.length < 2) return undefined;
+    const timer = window.setInterval(() => {
+      setActiveLoginSlide((index) => (index + 1) % loginSlides.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [loginSlides.length]);
 
   useEffect(() => {
     if (regResendSeconds <= 0) return undefined;
@@ -322,71 +329,24 @@ export const LoginView = ({
   };
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-slate-900 flex flex-col">
+    <div className="auth-portal min-h-screen overflow-x-hidden bg-slate-900 flex flex-col">
       <div className="flex flex-1 items-stretch justify-center px-0 py-0 sm:items-center sm:px-4 sm:py-8">
         { }
         <div className="grid min-h-0 w-full max-w-6xl grid-cols-1 overflow-hidden bg-white shadow-2xl shadow-black/25 sm:rounded-3xl md:min-h-[680px] md:grid-cols-12">
 
         { }
-        <div className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-600 p-6 text-white sm:p-8 md:col-span-6 lg:p-12">
-          { }
-          <div className="absolute -top-24 -left-24 w-80 h-80 rounded-full bg-white/10 blur-2xl pointer-events-none"></div>
-          <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-blue-400/20 blur-3xl pointer-events-none"></div>
-
-          { }
-          <div className="relative z-10 flex flex-col items-center space-y-4 text-center sm:space-y-6">
-            <div className="mb-1 sm:mb-6">
-              <img src="/NHAI_Insignia.png" alt="NHAI Insignia" className="mx-auto h-24 w-24 object-contain drop-shadow-xl sm:h-36 sm:w-36 lg:h-40 lg:w-40" />
-            </div>
-
-            <div>
-              <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl lg:text-4xl">NovaLink Portal</h1>
-              <p className="mt-1 text-xs font-medium text-blue-100 sm:text-base">PUBLIC BETA TESTING</p>
-            </div>
+        <div className="auth-brand-panel relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-700 p-6 text-white sm:p-8 md:col-span-6 lg:p-12">
+          <div className="absolute inset-0" aria-hidden="true">
+            {loginSlides.map((slide, index) => <img key={slide.id} src={slide.imagePath} alt="" aria-hidden="true" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${index === activeLoginSlide ? 'opacity-100' : 'opacity-0'}`} />)}
           </div>
-
-          { }
-          <div className="relative z-10 my-8 hidden space-y-6 sm:block">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/20">
-                <Users className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Community Management</h3>
-                <p className="text-blue-100/90 text-xs mt-0.5 leading-relaxed">
-                  Manage residents, facilities, and community events all in one place
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/20">
-                <ShieldCheck className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Secure & Reliable</h3>
-                <p className="text-blue-100/90 text-xs mt-0.5 leading-relaxed">
-                  Your data is protected with enterprise-grade security
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-white/15 backdrop-blur-md flex items-center justify-center shrink-0 border border-white/20">
-                <Bell className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h3 className="font-bold text-white text-base">Stay Connected</h3>
-                <p className="text-blue-100/90 text-xs mt-0.5 leading-relaxed">
-                  Real-time notifications and updates for your community
-                </p>
-              </div>
-            </div>
+          <div className="auth-brand-overlay absolute inset-0" aria-hidden="true" />
+          <div className="relative z-10 flex flex-col items-center gap-5 text-center sm:gap-7">
+            <img src="/NHAI_Insignia.png" alt="Novaville Homeowners Association logo" className="h-24 w-24 object-contain drop-shadow-xl sm:h-36 sm:w-36 lg:h-40 lg:w-40" />
+            <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl lg:text-4xl">NovaLink Portal</h1>
           </div>
-
-          <div className="relative z-10 mt-5 hidden text-xs font-medium text-blue-200/80 sm:block">
-            Novaville Homeowners Association, Inc. © 2026
-          </div>
+          {loginSlides.length > 1 && <div className="absolute bottom-6 left-0 right-0 z-10 flex justify-center gap-2" role="group" aria-label="Login slideshow controls">
+            {loginSlides.map((slide, index) => <button key={slide.id} type="button" onClick={() => setActiveLoginSlide(index)} aria-label={`Show slideshow image ${index + 1}`} aria-pressed={index === activeLoginSlide} className={`h-3 rounded-full border border-white/80 transition-all ${index === activeLoginSlide ? 'w-8 bg-white' : 'w-3 bg-white/40 hover:bg-white/80'}`} />)}
+          </div>}
         </div>
 
         { }

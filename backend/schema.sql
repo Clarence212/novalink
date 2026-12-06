@@ -173,6 +173,8 @@ CREATE TABLE IF NOT EXISTS facilities (
   description TEXT NULL,
   capacity SMALLINT UNSIGNED NOT NULL,
   rate_label VARCHAR(100) NOT NULL,
+  open_time TIME NOT NULL DEFAULT '08:00:00',
+  close_time TIME NOT NULL DEFAULT '21:00:00',
   image_path VARCHAR(255) NULL,
   image_position_y TINYINT UNSIGNED NOT NULL DEFAULT 50,
   guest_bookable TINYINT(1) NOT NULL DEFAULT 1,
@@ -517,4 +519,8 @@ ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
 
 INSERT INTO schema_migrations (migration_id)
 VALUES ('012_visitor_qr_id_checkin')
+ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
+
+INSERT INTO schema_migrations (migration_id)
+VALUES ('013_facility_operating_hours')
 ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);

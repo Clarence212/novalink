@@ -8,6 +8,32 @@ try {
         json_response(['error' => 'Method not allowed.'], 405);
     }
     $pdo = requireDbConnection();
+    $loginSlideId = trim((string) ($_GET['loginSlideId'] ?? ''));
+    if ($loginSlideId !== '') {
+        if (!preg_match('/^[0-9a-f-]{36}$/i', $loginSlideId)) {
+            json_response(['error' => 'Invalid login slideshow image request.'], 422);
+        }
+        $statement = $pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1');
+        $statement->execute(['login_slide_' . $loginSlideId]);
+        $settingValue = $statement->fetchColumn();
+        [, $storedName] = array_pad(explode('|', (string) ($settingValue === false ? '' : $settingValue), 2), 2, '');
+        $base = realpath(__DIR__ . '/../storage/login-slides');
+        $path = $base && $storedName !== '' ? realpath($base . DIRECTORY_SEPARATOR . basename($storedName)) : false;
+        if (!$base || !$path || !str_starts_with($path, $base . DIRECTORY_SEPARATOR) || !is_file($path)) {
+            json_response(['error' => 'Login slideshow image is unavailable.'], 404);
+        }
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($path);
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            json_response(['error' => 'Login slideshow image is unavailable.'], 404);
+        }
+        header_remove('Content-Type');
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: inline; filename="login-slide"');
+        header('Cache-Control: public, max-age=3600');
+        readfile($path);
+        exit;
+    }
     $facilityId = trim((string) ($_GET['facilityId'] ?? ''));
     if ($facilityId !== '') {
         if (strlen($facilityId) > 36) {

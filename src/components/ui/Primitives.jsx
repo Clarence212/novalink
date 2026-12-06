@@ -9,12 +9,13 @@ export const buttonStyles = {
   ghost: 'ui-button text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:ring-slate-500',
 };
 
-export const Button = ({ variant = 'primary', className = '', children, ...props }) => (
-  <button className={`${buttonStyles[variant] || buttonStyles.primary} ${className}`} {...props}>{children}</button>
-);
+export const Button = React.forwardRef(({ variant = 'primary', className = '', children, ...props }, ref) => (
+  <button ref={ref} className={`${buttonStyles[variant] || buttonStyles.primary} ${className}`} {...props}>{children}</button>
+));
+Button.displayName = 'Button';
 
 export const PageHeader = ({ eyebrow, title, description, actions, children }) => (
-  <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+  <header className="ui-page-header flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
     <div className="min-w-0">
       {eyebrow && <p className="ui-eyebrow">{eyebrow}</p>}
       <h1 className="text-2xl font-extrabold tracking-tight text-slate-100 sm:text-3xl">{title}</h1>
@@ -36,17 +37,17 @@ export const StatCard = ({ label, value, detail, icon: Icon, tone = 'blue', onCl
       {Icon && <span className={`ui-icon-tile ui-icon-${tone}`}><Icon className="h-5 w-5" /></span>}
     </>
   );
-  const classes = 'ui-surface flex min-h-32 items-start justify-between gap-4 p-5 text-left';
+  const classes = `ui-surface ui-stat-card flex min-h-36 items-start justify-between gap-4 p-5 text-left tone-${tone}`;
   return onClick
     ? <button type="button" onClick={onClick} className={`${classes} ui-interactive w-full`}>{content}</button>
     : <div className={classes}>{content}</div>;
 };
 
 export const EmptyState = ({ icon: Icon = Inbox, title, description, action }) => (
-  <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-    <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-700 bg-slate-800 text-slate-400"><Icon className="h-5 w-5" /></span>
-    <p className="text-sm font-bold text-slate-200">{title}</p>
-    {description && <p className="mt-1 max-w-md text-xs leading-5 text-slate-500">{description}</p>}
+  <div className="ui-empty-state flex flex-col items-center justify-center px-6 py-12 text-center">
+    <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-blue-100 bg-blue-50 text-blue-700"><Icon className="h-6 w-6" /></span>
+    <p className="text-base font-bold text-slate-200">{title}</p>
+    {description && <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">{description}</p>}
     {action && <div className="mt-4">{action}</div>}
   </div>
 );

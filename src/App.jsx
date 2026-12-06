@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { LoginView } from './views/LoginView';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
+import { SiteFooter } from './components/SiteFooter';
 import { Toast } from './components/Toast';
 import { NotificationCenter } from './components/NotificationCenter';
 
@@ -28,6 +29,7 @@ import { LegalPage } from './views/LegalPage';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { NotificationPreferences } from './views/NotificationPreferences';
 import { EmailDeliveryDashboard } from './views/EmailDeliveryDashboard';
+import { LoginSlideSettings } from './views/LoginSlideSettings';
 
 const AppContent = () => {
   const {
@@ -77,7 +79,7 @@ const AppContent = () => {
       if (result.success) setPasswordForm({ current: '', next: '', confirm: '' });
     };
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 text-slate-100">
+      <div className="auth-portal min-h-screen bg-slate-950 flex items-center justify-center p-4 text-slate-100">
         <Toast />
         <form onSubmit={handleRequiredPasswordChange} className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-7 space-y-4 shadow-2xl">
           <div>
@@ -117,7 +119,7 @@ const AppContent = () => {
 
   
   const allowedViews = {
-    admin: new Set(['dashboard', 'homeowners', 'user-management', 'visitor-management', 'announcements', 'reservations', 'dues', 'dues-charts', 'reports', 'concerns', 'vehicles', 'stickers', 'email-log', 'notification-preferences']),
+    admin: new Set(['dashboard', 'homeowners', 'user-management', 'visitor-management', 'announcements', 'login-slideshow', 'reservations', 'dues', 'dues-charts', 'reports', 'concerns', 'vehicles', 'stickers', 'email-log', 'notification-preferences']),
     security: new Set(['dashboard', 'visitor-management', 'announcements', 'notification-preferences']),
     resident: new Set(['dashboard', 'announcements', 'visitor-management', 'reservations', 'dues', 'concerns', 'vehicles', 'stickers', 'notification-preferences']),
   };
@@ -136,24 +138,26 @@ const AppContent = () => {
   };
 
   
+  const portalContent = (content) => <div className="portal-light-theme">{content}</div>;
+
   const renderView = () => {
     if (isGuestMode) return <GuestModeView />;
-    if (isLoadingData) return <DashboardSkeleton />;
+    if (isLoadingData) return portalContent(<DashboardSkeleton />);
 
     const role = currentUser?.role;
     if (!allowedViews[role]?.has(activeView)) {
-      return role === 'admin'
-        ? <div className="portal-light-theme"><AdminDashboard setActiveView={handleSetView} /></div>
+      return portalContent(role === 'admin'
+        ? <AdminDashboard setActiveView={handleSetView} />
         : role === 'security'
-          ? <div className="portal-light-theme"><GuardDashboard setActiveView={handleSetView} /></div>
-          : <ResidentDashboard setActiveView={handleSetView} />;
+          ? <GuardDashboard setActiveView={handleSetView} />
+          : <ResidentDashboard setActiveView={handleSetView} />);
     }
 
     
     if (activeView === 'dashboard') {
-      if (role === 'admin') return <div className="portal-light-theme"><AdminDashboard setActiveView={handleSetView} /></div>;
-      if (role === 'security') return <div className="portal-light-theme"><GuardDashboard setActiveView={handleSetView} /></div>;
-      return <ResidentDashboard setActiveView={handleSetView} />;
+      if (role === 'admin') return portalContent(<AdminDashboard setActiveView={handleSetView} />);
+      if (role === 'security') return portalContent(<GuardDashboard setActiveView={handleSetView} />);
+      return portalContent(<ResidentDashboard setActiveView={handleSetView} />);
     }
 
     const viewMap = {
@@ -161,6 +165,7 @@ const AppContent = () => {
       'user-management': <UserManagement />,
       'visitor-management': <VisitorManagement />,
       'announcements': <AnnouncementsView />,
+      'login-slideshow': <LoginSlideSettings />,
       'reservations': <FacilityReservations />,
       'dues': <DuesManagement />,
       'dues-charts': <DuesSummaryCharts />,
@@ -173,13 +178,9 @@ const AppContent = () => {
     };
 
     const activeContent = viewMap[activeView] || (role === 'admin' ? <AdminDashboard setActiveView={handleSetView} /> : <ResidentDashboard setActiveView={handleSetView} />);
-    return role === 'admin'
-      ? <div className="portal-light-theme">{activeContent}</div>
-      : role === 'resident'
-        ? <div className="portal-light-theme">{activeContent}</div>
-        : role === 'security'
-          ? <div className="portal-light-theme">{activeContent}</div>
-          : activeContent;
+    return ['admin', 'resident', 'security'].includes(role)
+      ? portalContent(activeContent)
+      : activeContent;
   };
 
   return (
@@ -201,6 +202,7 @@ const AppContent = () => {
           <AppErrorBoundary resetKey={`${currentUser?.id || 'guest'}:${activeView}`} onReturnToDashboard={() => setActiveView('dashboard')}>
             {renderView()}
           </AppErrorBoundary>
+          <SiteFooter />
         </main>
       </div>
     </div>

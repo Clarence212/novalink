@@ -250,6 +250,9 @@ function fetch_facilities(PDO $pdo, bool $includeInactive = false, bool $guestOn
     }
     $sql =
         "SELECT facility_id AS id, name, description, capacity, rate_label AS rate,
+                TIME_FORMAT(open_time, '%H:%i') AS openTime,
+                TIME_FORMAT(close_time, '%H:%i') AS closeTime,
+                reservation_buffer_minutes AS reservationBufferMinutes,
                 CASE WHEN image_path IS NULL THEN NULL ELSE CONCAT('/backend/api/files.php?facilityId=', facility_id) END AS imageUrl,
                 image_position_y AS imagePositionY,
                 guest_bookable AS guestBookable, is_active AS isActive
@@ -258,6 +261,7 @@ function fetch_facilities(PDO $pdo, bool $includeInactive = false, bool $guestOn
     foreach ($rows as &$row) {
         $row['capacity'] = (int) $row['capacity'];
         $row['imagePositionY'] = (int) $row['imagePositionY'];
+        $row['reservationBufferMinutes'] = (int) $row['reservationBufferMinutes'];
         $row['guestBookable'] = (bool) $row['guestBookable'];
         $row['isActive'] = (bool) $row['isActive'];
     }
@@ -641,6 +645,29 @@ function fetch_payment_qr(PDO $pdo): array
     return $row ?: ['provider' => 'GCash', 'gcashName' => 'Not configured', 'gcashNumber' => '', 'imagePath' => null];
 }
 
+function fetch_login_slides(PDO $pdo): array
+{
+    $rows = $pdo->query(
+        "SELECT setting_key, setting_value FROM system_settings
+         WHERE LEFT(setting_key, 12) = 'login_slide_'"
+    )->fetchAll();
+    $slides = [];
+    foreach ($rows as $row) {
+        $id = substr((string) $row['setting_key'], 12);
+        [$sortOrder, $storedName] = array_pad(explode('|', (string) $row['setting_value'], 2), 2, '');
+        if ($id === '' || $storedName === '') {
+            continue;
+        }
+        $slides[] = [
+            'id' => $id,
+            'imagePath' => '/backend/api/files.php?loginSlideId=' . rawurlencode($id),
+            'sortOrder' => (int) $sortOrder,
+        ];
+    }
+    usort($slides, static fn (array $left, array $right): int => [$left['sortOrder'], $left['id']] <=> [$right['sortOrder'], $right['id']]);
+    return $slides;
+}
+
 function fetch_application_state(PDO $pdo, array $user): array
 {
     refresh_financial_state($pdo);
@@ -662,6 +689,7 @@ function fetch_application_state(PDO $pdo, array $user): array
         'announcements' => fetch_announcements($pdo, $role === 'admin'),
         'stickerRenewals' => $role === 'admin' ? fetch_sticker_renewals($pdo) : ($role === 'resident' ? fetch_sticker_renewals($pdo, $homeownerId) : []),
         'facilities' => fetch_facilities($pdo, $role === 'admin'),
+        'loginSlides' => fetch_login_slides($pdo),
         'emailLog' => $role === 'admin' ? fetch_notifications($pdo) : [],
         'notifications' => fetch_user_notifications($pdo, $user['id']),
         'notificationPreferences' => fetch_notification_preferences($pdo, $user['id']),

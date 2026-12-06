@@ -9,7 +9,7 @@ export const SiteFooter = () => {
   };
 
   return (
-    <footer className="bg-slate-950 text-slate-400">
+    <footer className="site-footer bg-slate-950 text-slate-400">
       <div className="mx-auto grid w-full max-w-6xl gap-8 px-6 py-8 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.55fr)] sm:px-8 lg:px-12">
         <div>
           <div className="flex items-center gap-3">

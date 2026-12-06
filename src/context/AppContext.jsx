@@ -16,6 +16,7 @@ import {
   apiUploadReservation,
   apiUploadReservationRefund,
   apiUploadFacility,
+  apiUploadLoginSlide,
 } from '../services/api';
 
 const AppContext = createContext(null);
@@ -35,6 +36,7 @@ const EMPTY_STATE = {
   announcements: [],
   stickerRenewals: [],
   facilities: [],
+  loginSlides: [],
   emailLog: [],
   notifications: [],
   notificationPreferences: {},
@@ -119,7 +121,7 @@ export const AppProvider = ({ children }) => {
           }
         } else {
           const publicState = await apiFetchPublicState();
-          if (active) applyState({ ...EMPTY_STATE, facilities: publicState.facilities || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount });
+          if (active) applyState({ ...EMPTY_STATE, facilities: publicState.facilities || [], loginSlides: publicState.loginSlides || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount });
         }
       } catch (error) {
         if (active) {
@@ -151,7 +153,7 @@ export const AppProvider = ({ children }) => {
     if (enabled && !currentUser) {
       try {
         const publicState = await apiFetchPublicState();
-        setData((previous) => ({ ...previous, facilities: publicState.facilities || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount }));
+        setData((previous) => ({ ...previous, facilities: publicState.facilities || [], loginSlides: publicState.loginSlides || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount }));
       } catch (error) {
         showToast(error.message || 'Guest facilities could not be loaded.', 'warning');
       }
@@ -201,7 +203,7 @@ export const AppProvider = ({ children }) => {
       setGuestMode(false);
       try {
         const publicState = await apiFetchPublicState();
-        applyState({ ...EMPTY_STATE, facilities: publicState.facilities || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount });
+        applyState({ ...EMPTY_STATE, facilities: publicState.facilities || [], loginSlides: publicState.loginSlides || [], paymentQRCode: publicState.paymentQRCode, reservationDepositAmount: publicState.reservationDepositAmount });
       } catch {
         applyState(EMPTY_STATE);
       }
@@ -382,6 +384,19 @@ export const AppProvider = ({ children }) => {
     }
   }, [applyState, showToast]);
 
+  const uploadLoginSlide = useCallback(async (image) => {
+    try {
+      const result = await apiUploadLoginSlide(image);
+      applyState(await apiFetchState());
+      showToast('Login slideshow image added.', 'success');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'Login slideshow image could not be added.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, showToast]);
+  const removeLoginSlide = (id) => runAction('login-slides', 'remove', { id }, 'Login slideshow image removed.');
+
   const submitPaymentProof = useCallback(async (_homeownerId, payload) => {
     try {
       if (!(payload.proofFile instanceof File)) {
@@ -487,6 +502,8 @@ export const AppProvider = ({ children }) => {
     addHomeownerRecord,
     updateHomeownerRecord,
     saveFacility,
+    uploadLoginSlide,
+    removeLoginSlide,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
