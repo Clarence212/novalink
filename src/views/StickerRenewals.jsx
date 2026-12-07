@@ -80,10 +80,23 @@ export const StickerRenewals = () => {
       {}
       {!isAdmin ? <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="ui-eyebrow">Request tracking</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">Renewal history</h2></div><span className="rounded-full border border-blue-100 bg-white px-4 py-2 text-base font-bold text-blue-800">{myRenewals.length} {myRenewals.length === 1 ? 'request' : 'requests'}</span></div>
-        {myRenewals.length === 0 ? <div className="resident-feature-panel"><EmptyState icon={ClipboardList} title="No renewal requests yet" description="Requests you submit and their review decisions will appear here." /></div> : <div className="grid gap-4 xl:grid-cols-2">{myRenewals.map((renewal) => {
-          const vehicle = vehicles.find((item) => item.id === renewal.vehicleId);
-          return <article key={renewal.id} className="resident-feature-panel flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6"><div className="flex items-start gap-4"><span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${renewal.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : renewal.status === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}><ClipboardList className="h-6 w-6" /></span><div><h3 className="text-lg font-extrabold text-slate-950">{vehicle?.makeModel || 'Registered vehicle'}</h3><p className="mt-1 font-mono text-base font-bold text-slate-700">{vehicle?.plateNumber || 'No plate number'}</p><p className="mt-2 text-base text-slate-600">Renewal period: <strong className="text-slate-900">{renewal.renewalPeriod}</strong></p><p className="mt-1 text-sm text-slate-600">Submitted {renewal.requestedAt}</p>{renewal.stickerNumber && <p className="mt-3 text-base font-semibold text-slate-700">Sticker number: <span className="font-mono font-bold text-slate-950">{renewal.stickerNumber}</span></p>}</div></div>{statusBadge(renewal.status)}</article>;
-        })}</div>}
+        {myRenewals.length === 0 ? <div className="resident-feature-panel"><EmptyState icon={ClipboardList} title="No renewal requests yet" description="Requests you submit and their review decisions will appear here." /></div> : <ul className="resident-feature-panel divide-y divide-slate-200 overflow-hidden">
+          {myRenewals.map((renewal) => {
+            const vehicle = vehicles.find((item) => item.id === renewal.vehicleId);
+            return <li key={renewal.id} className="grid gap-4 px-5 py-5 sm:px-6 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)_auto] md:items-center md:gap-8">
+              <div className="flex min-w-0 items-center gap-4">
+                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${renewal.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : renewal.status === 'rejected' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}><ClipboardList className="h-6 w-6" /></span>
+                <div className="min-w-0"><h3 className="truncate text-lg font-extrabold text-slate-950">{vehicle?.makeModel || 'Registered vehicle'}</h3><p className="mt-0.5 font-mono text-base font-bold text-slate-700">{vehicle?.plateNumber || 'No plate number'}</p></div>
+              </div>
+              <div className="grid gap-x-6 gap-y-1 text-sm text-slate-600 sm:grid-cols-2">
+                <p>Renewal period: <strong className="text-slate-900">{renewal.renewalPeriod}</strong></p>
+                <p>Submitted: <span className="text-slate-700">{renewal.requestedAt}</span></p>
+                {renewal.stickerNumber && <p className="sm:col-span-2">Sticker number: <span className="font-mono font-bold text-slate-900">{renewal.stickerNumber}</span></p>}
+              </div>
+              <div className="md:justify-self-end">{statusBadge(renewal.status)}</div>
+            </li>;
+          })}
+        </ul>}
       </section> : <div className="resident-feature-panel overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-4 sm:px-6">
           <h3 className="text-xl font-extrabold text-slate-900">All renewal requests</h3>
@@ -139,6 +152,7 @@ export const StickerRenewals = () => {
       </div>}
       <ConfirmDialog
         open={Boolean(confirmation)}
+        light
         title={`${confirmation?.status === 'approved' ? 'Approve' : 'Reject'} this sticker request?`}
         description={confirmation ? `${confirmation.vehicle?.makeModel || 'Vehicle'} · ${confirmation.vehicle?.plateNumber || 'No plate'}` : ''}
         impact={confirmation?.status === 'approved' ? 'The renewal will be marked approved and become part of the resident record.' : 'The resident will need to submit another renewal request.'}

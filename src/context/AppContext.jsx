@@ -4,6 +4,15 @@ import React, {
 import {
   apiAction,
   apiChangePassword,
+  apiPrepareProfileSettings,
+  apiUpdateProfileName,
+  apiUpdateResidentHousehold,
+  apiRequestEmailChange,
+  apiVerifyCurrentEmail,
+  apiRequestNewEmailChange,
+  apiVerifyEmailChange,
+  apiUploadProfilePicture,
+  apiRemoveProfilePicture,
   apiFetchPublicState,
   apiFetchState,
   apiLogin,
@@ -33,6 +42,7 @@ const EMPTY_STATE = {
   visitorPassesReady: false,
   visitorIdScanReady: false,
   concerns: [],
+  concernChatReady: false,
   announcements: [],
   stickerRenewals: [],
   facilities: [],
@@ -274,7 +284,124 @@ export const AppProvider = ({ children }) => {
     }
   }, [applyState, showToast]);
 
-  const approveUser = (id) => runAction('users', 'status', { id, status: 'active' }, 'Account approved.');
+  const prepareProfileSettings = useCallback(async () => {
+    try {
+      const result = await apiPrepareProfileSettings();
+      if (result.user) setCurrentUser(result.user);
+      return { success: true };
+    } catch (error) {
+      showToast(error.message || 'Profile settings could not be loaded.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [showToast]);
+
+  const updateProfileName = useCallback(async (fullName) => {
+    try {
+      const result = await apiUpdateProfileName(fullName);
+      setCurrentUser(result.user);
+      applyState(await apiFetchState());
+      showToast(result.message || 'Your account name was updated.', 'success');
+      return { success: true };
+    } catch (error) {
+      showToast(error.message || 'Your account name could not be updated.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, showToast]);
+
+  const updateResidentHousehold = useCallback(async (payload) => {
+    try {
+      const result = await apiUpdateResidentHousehold(payload);
+      if (result.user) setCurrentUser(result.user);
+      applyState(await apiFetchState());
+      showToast(result.message || 'Household details updated.', 'success');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'Household details could not be updated.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, showToast]);
+
+  const requestEmailChange = useCallback(async (currentPassword) => {
+    try {
+      const result = await apiRequestEmailChange(currentPassword);
+      showToast(result.message || 'Confirmation code sent to your current email.', 'success');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'Email change could not be started.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [showToast]);
+
+  const verifyCurrentEmail = useCallback(async (code) => {
+    try {
+      const result = await apiVerifyCurrentEmail(code);
+      showToast(result.message || 'Current email confirmed.', 'success');
+      return { success: true };
+    } catch (error) {
+      showToast(error.message || 'Current email could not be confirmed.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [showToast]);
+
+  const requestNewEmailChange = useCallback(async (email) => {
+    try {
+      const result = await apiRequestNewEmailChange(email);
+      showToast(result.message || 'A verification code was sent to your new email.', 'success');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'New email verification could not be started.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [showToast]);
+
+  const verifyEmailChange = useCallback(async (email, code) => {
+    try {
+      const result = await apiVerifyEmailChange(email, code);
+      setCurrentUser(result.user);
+      applyState(await apiFetchState());
+      showToast('Email address updated and verified.', 'success');
+      return { success: true };
+    } catch (error) {
+      showToast(error.message || 'Email address could not be verified.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, showToast]);
+
+  const uploadProfilePicture = useCallback(async (image) => {
+    try {
+      const result = await apiUploadProfilePicture(image);
+      setCurrentUser(result.user);
+      showToast('Profile picture updated.', 'success');
+      return { success: true };
+    } catch (error) {
+      showToast(error.message || 'Profile picture could not be uploaded.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [showToast]);
+
+  const removeProfilePicture = useCallback(async () => {
+    try {
+      const result = await apiRemoveProfilePicture();
+      setCurrentUser(result.user);
+      showToast('Profile picture removed.', 'success');
+      return { success: true };
+    } catch (error) {
+      showToast(error.message || 'Profile picture could not be removed.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [showToast]);
+
+  const approveUser = (id, homeownerId = '', newHousehold = null) => runAction(
+    'users',
+    'status',
+    {
+      id,
+      status: 'active',
+      ...(homeownerId ? { homeownerId } : {}),
+      ...(newHousehold ? { createHousehold: true, ...newHousehold } : {}),
+    },
+    'Account approved and household linked.',
+  );
   const rejectUser = (id, reason) => runAction('users', 'status', { id, status: 'rejected', reason }, 'Account rejected.');
   const deactivateUser = (id, reason) => runAction('users', 'status', { id, status: 'inactive', reason }, 'Account deactivated.');
   const reactivateUser = (id) => runAction('users', 'status', { id, status: 'active' }, 'Account reactivated.');
@@ -364,7 +491,8 @@ export const AppProvider = ({ children }) => {
   const generateDues = (payload) => runAction('dues', 'generate', payload, 'Monthly dues generated.');
   const configureDues = (payload) => runAction('dues', 'configure', payload, 'Automatic dues settings updated.');
   const submitConcern = (payload) => runAction('concerns', 'create', payload, 'Concern submitted.');
-  const respondToConcern = (id, response, status) => runAction('concerns', 'respond', { id, response, status }, 'Concern response saved.');
+  const replyToConcern = (id, message) => runAction('concerns', 'reply', { id, message }, 'Concern reply sent.');
+  const updateConcernStatus = (id, status) => runAction('concerns', 'status', { id, status }, `Concern marked ${status}.`);
   const submitVehicle = (payload) => runAction('vehicles', 'create', payload, 'Vehicle information submitted.');
   const reviewVehicle = (id, status) => runAction('vehicles', 'review', { id, status }, `Vehicle ${status}.`);
   const submitStickerRenewal = (vehicleId) => runAction('stickers', 'create', { vehicleId }, 'Sticker renewal submitted.');
@@ -455,6 +583,15 @@ export const AppProvider = ({ children }) => {
     logout,
     updatePassword,
     changePassword,
+    prepareProfileSettings,
+    updateProfileName,
+    updateResidentHousehold,
+    requestEmailChange,
+    verifyCurrentEmail,
+    requestNewEmailChange,
+    verifyEmailChange,
+    uploadProfilePicture,
+    removeProfilePicture,
     createUserAccount,
     requestHomeownerAddress,
     approveUser,
@@ -493,7 +630,8 @@ export const AppProvider = ({ children }) => {
     configureDues,
     updatePaymentQr,
     submitConcern,
-    respondToConcern,
+    replyToConcern,
+    updateConcernStatus,
     submitVehicle,
     reviewVehicle,
     submitStickerRenewal,

@@ -20,6 +20,7 @@ export const HomeownersRecords = () => {
 
   const unlinkedResidents = users.filter(user =>
     user.role === 'resident' && !user.homeownerId && !['archived', 'rejected'].includes(user.status)
+    && !(user.status === 'pending' && user.requestedAddress)
   );
 
   const openCreate = () => {

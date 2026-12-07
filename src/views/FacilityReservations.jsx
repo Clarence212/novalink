@@ -14,6 +14,12 @@ const timeToMinutes = (value) => {
   return hours * 60 + minutes;
 };
 const minutesToTime = (value) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+const nearestAvailableTime = (options, requested) => {
+  if (!options.length) return '';
+  const requestedMinutes = timeToMinutes(requested);
+  if (requestedMinutes === null) return options[0];
+  return options.find((value) => timeToMinutes(value) >= requestedMinutes) || options[options.length - 1];
+};
 const displayTime = (value) => {
   const minutes = timeToMinutes(value);
   return minutes === null ? value : new Date(2000, 0, 1, Math.floor(minutes / 60), minutes % 60).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
@@ -83,6 +89,7 @@ export const FacilityReservations = () => {
   const [selectedDate, setSelectedDate] = useState(today);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ facilityId: facilities.find((facility) => facility.isActive)?.id || '', date: '', startTime: '', endTime: '', purpose: '', paymentReference: '', proofFile: null });
+  const [timeAdjustmentMessage, setTimeAdjustmentMessage] = useState('');
   const [facilityForm, setFacilityForm] = useState(null);
   const [showQrSettings, setShowQrSettings] = useState(false);
   const [qrForm, setQrForm] = useState({ provider: 'GCash', accountName: '', accountNumber: '', reservationDepositAmount: 500, image: null, imagePreview: '' });
@@ -126,13 +133,17 @@ export const FacilityReservations = () => {
   };
   const availableStartTimes = timeChoices.filter((value) => {
     const minutes = timeToMinutes(value);
-    return minutes < closingMinutes && minutes >= timeToMinutes(form.date ? earliestStartTime(form.date, openingMinutes, selectedBufferMinutes) : minutesToTime(openingMinutes))
+    return minutes + 30 <= closingMinutes && minutes >= timeToMinutes(form.date ? earliestStartTime(form.date, openingMinutes, selectedBufferMinutes) : minutesToTime(openingMinutes))
       && !conflictsWithBusyTime(minutes, minutes + 30, selectedBusyTimes, selectedBufferMinutes);
   });
-  const availableEndTimes = timeChoices.filter((value) => {
+  const endChoicesFor = (startTime) => timeChoices.filter((value) => {
     const end = timeToMinutes(value);
-    return startMinutes !== null && end > startMinutes && end <= closingMinutes && !conflictsWithBusyTime(startMinutes, end, selectedBusyTimes, selectedBufferMinutes);
+    const start = timeToMinutes(startTime);
+    return start !== null && end > start && end <= closingMinutes && !conflictsWithBusyTime(start, end, selectedBusyTimes, selectedBufferMinutes);
   });
+  const availableEndTimes = endChoicesFor(form.startTime);
+  const availableStartTimesKey = availableStartTimes.join('|');
+  const selectedBusyTimesKey = selectedBusyTimes.map((range) => `${range.start}-${range.end}`).join('|');
   const selectedTimeUnavailable = (() => {
     if (startMinutes !== null && (!form.date || !availableStartTimes.includes(form.startTime))) return true;
     if (startMinutes === null || endMinutes === null) return false;
@@ -143,6 +154,29 @@ export const FacilityReservations = () => {
       || (form.date === today && startMinutes < timeToMinutes(earliestStartTime(form.date, openingMinutes, selectedBufferMinutes)))
       || conflictsWithBusyTime(startMinutes, endMinutes, selectedBusyTimes, selectedBufferMinutes);
   })();
+
+  useEffect(() => {
+    if (!form.date || availabilityLoading || availabilityError) return;
+    const startWasUnavailable = Boolean(form.startTime && !availableStartTimes.includes(form.startTime));
+    const nextStart = availableStartTimes.includes(form.startTime)
+      ? form.startTime
+      : nearestAvailableTime(availableStartTimes, form.startTime);
+    const nextEndOptions = endChoicesFor(nextStart);
+    const endWasUnavailable = Boolean(form.endTime && !nextEndOptions.includes(form.endTime));
+    const nextEnd = nextEndOptions.includes(form.endTime)
+      ? form.endTime
+      : nearestAvailableTime(nextEndOptions, form.endTime);
+    if (startWasUnavailable || endWasUnavailable) {
+      setTimeAdjustmentMessage(nextStart && nextEnd
+        ? `The selected time overlapped an unavailable period, so it was adjusted to ${displayTime(nextStart)}–${displayTime(nextEnd)}.`
+        : 'No available time remains for this selection. Choose another date or facility.');
+    }
+    if (nextStart !== form.startTime || nextEnd !== form.endTime) {
+      setForm((previous) => previous.startTime === nextStart && previous.endTime === nextEnd
+        ? previous
+        : { ...previous, startTime: nextStart, endTime: nextEnd });
+    }
+  }, [form.date, form.facilityId, form.startTime, form.endTime, availabilityLoading, availabilityError, availableStartTimesKey, selectedBusyTimesKey, selectedBufferMinutes, closingMinutes]);
   useEffect(() => {
     const active = facilities.filter((facility) => facility.isActive);
     if (active.length && !active.some((facility) => String(facility.id) === String(form.facilityId))) {
@@ -212,8 +246,10 @@ export const FacilityReservations = () => {
     try {
       setAvailability(await apiFetchFacilityAvailability(monthKey));
       setAvailabilityError(false);
+      return true;
     } catch {
       setAvailabilityError(true);
+      return false;
     } finally {
       setAvailabilityLoading(false);
     }
@@ -222,6 +258,7 @@ export const FacilityReservations = () => {
   const conflict = selectedTimeUnavailable;
 
   const openReservation = (date = '', facilityId = '') => {
+    setTimeAdjustmentMessage('');
     setForm({ facilityId: facilityId || facilities.find((facility) => facility.isActive)?.id || '', date, startTime: '', endTime: '', purpose: '', paymentReference: '', proofFile: null });
     setShowForm(true);
   };
@@ -234,6 +271,12 @@ export const FacilityReservations = () => {
       setShowForm(false);
       setSelectedDate(form.date);
       await refreshAvailability();
+    } else if (/unavailable|no longer available|conflict/i.test(result.message || '')) {
+      setTimeAdjustmentMessage('That time was just taken. Refreshing availability and adjusting your selection…');
+      const refreshed = await refreshAvailability();
+      if (!refreshed) {
+        setTimeAdjustmentMessage('Availability could not be refreshed. Please close and reopen the reservation form.');
+      }
     }
   };
 
@@ -383,10 +426,12 @@ export const FacilityReservations = () => {
         <div className="mt-7 grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)]">
           <section className="space-y-5">
             <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
-              <label><span className="ui-label text-base">Facility <span className="text-red-400">*</span></span><select required className="ui-input min-h-14 text-base" value={form.facilityId} onChange={(event) => setForm({ ...form, facilityId: event.target.value, startTime: '', endTime: '' })}>{facilities.filter((facility) => facility.isActive).map((facility) => <option key={facility.id} value={facility.id}>{facility.name} · {facility.rate}</option>)}</select></label>
-              <label><span className="ui-label text-base">Date <span className="text-red-400">*</span></span><input type="date" required min={today} className="ui-input min-h-14 text-base" value={form.date} onChange={(event) => { const date = event.target.value; if (date) { setMonth(new Date(`${date.slice(0, 7)}-01T00:00:00Z`)); setSelectedDate(date); } setForm({ ...form, date, startTime: '', endTime: '' }); }} /></label>
-              <label><span className="ui-label text-base">Start time <span className="text-red-400">*</span></span><TimeEntry className="min-h-14" disabled={availabilityLoading || availabilityError || !availableStartTimes.length} value={form.startTime} onChange={(value) => setForm({ ...form, startTime: value, endTime: '' })} /><span className="mt-2 block text-sm leading-6 text-slate-500">Enter the time and choose AM or PM. Facility opens at {displayTime(selectedFacility?.openTime || '08:00')}.</span></label>
-              <label><span className="ui-label text-base">End time <span className="text-red-400">*</span></span><TimeEntry className="min-h-14" disabled={!form.startTime || availabilityLoading || availabilityError || !availableEndTimes.length} value={form.endTime} onChange={(value) => setForm({ ...form, endTime: value })} /><span className="mt-2 block text-sm leading-6 text-slate-500">Your booking must end by {displayTime(selectedFacility?.closeTime || '21:00')}.</span></label>
+              <label><span className="ui-label text-base">Facility <span className="text-red-400">*</span></span><select required className="ui-input min-h-14 text-base" value={form.facilityId} onChange={(event) => { setTimeAdjustmentMessage(''); setForm({ ...form, facilityId: event.target.value, startTime: '', endTime: '' }); }}>{facilities.filter((facility) => facility.isActive).map((facility) => <option key={facility.id} value={facility.id}>{facility.name} · {facility.rate}</option>)}</select></label>
+              <label><span className="ui-label text-base">Date <span className="text-red-400">*</span></span><input type="date" required min={today} className="ui-input min-h-14 text-base" value={form.date} onChange={(event) => { const date = event.target.value; setTimeAdjustmentMessage(''); if (date) { setMonth(new Date(`${date.slice(0, 7)}-01T00:00:00Z`)); setSelectedDate(date); } setForm({ ...form, date, startTime: '', endTime: '' }); }} /></label>
+              <label><span className="ui-label text-base">Start time <span className="text-red-400">*</span></span><TimeEntry options={availableStartTimes} optionLabel={displayTime} ariaLabel="Available start times" placeholder="Choose a start time" disabled={!form.date || availabilityLoading || availabilityError || !availableStartTimes.length} value={form.startTime} onChange={(value) => { setTimeAdjustmentMessage(''); setForm({ ...form, startTime: value, endTime: '' }); }} /><span className="mt-2 block text-sm leading-6 text-slate-500">Choose an available 30-minute slot. Opens at {displayTime(selectedFacility?.openTime || '08:00')}.</span></label>
+              <label><span className="ui-label text-base">End time <span className="text-red-400">*</span></span><TimeEntry options={availableEndTimes} optionLabel={displayTime} ariaLabel="Available end times" placeholder="Choose an end time" disabled={!form.startTime || availabilityLoading || availabilityError || !availableEndTimes.length} value={form.endTime} onChange={(value) => { setTimeAdjustmentMessage(''); setForm({ ...form, endTime: value }); }} /><span className="mt-2 block text-sm leading-6 text-slate-500">Booking must end by {displayTime(selectedFacility?.closeTime || '21:00')}.</span></label>
+              <p className="text-sm leading-6 text-slate-600 sm:col-span-2">Allotted setup and cleanup time: <strong>{selectedBufferMinutes} minutes before and after</strong> each booking. The earliest valid start and end are selected automatically; you can change either time.</p>
+              {timeAdjustmentMessage && <p className="text-sm font-semibold leading-6 text-amber-800 sm:col-span-2" role="status">{timeAdjustmentMessage}</p>}
               <label className="sm:col-span-2"><span className="ui-label text-base">Purpose <span className="text-red-400">*</span></span><input required maxLength="255" className="ui-input min-h-14 text-base" value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} placeholder="Birthday, meeting, sports activity…" /></label>
             </div>
             {form.startTime && form.endTime && <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-base leading-7 text-blue-950"><p className="font-bold">Setup and cleanup time is added automatically</p><p className="mt-1">Your reservation stays {displayTime(form.startTime)}–{displayTime(form.endTime)}. The facility is unavailable from {displayTime(minutesToTime(Math.max(0, startMinutes - selectedBufferMinutes)))} to {displayTime(minutesToTime(Math.min(1440, endMinutes + selectedBufferMinutes)))} ({selectedBufferMinutes} minutes before and after).</p></div>}
@@ -397,8 +442,8 @@ export const FacilityReservations = () => {
           <section className="rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6">
             <h3 className="text-lg font-bold text-slate-900">Pay the reservation down payment</h3>
             <p className="mt-2 text-base leading-7 text-slate-600">Send <strong className="text-slate-900">₱{Number(reservationDepositAmount || 500).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</strong> using the QR code, then attach the transaction screenshot. Your request will be sent to the administrator with the proof.</p>
-            <div className="mt-5 grid gap-5 xl:grid-cols-[12rem_minmax(0,1fr)] xl:items-start">
-              {paymentQRCode?.imagePath ? <div className="flex h-48 w-48 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"><img src={paymentQRCode.imagePath} alt={`${paymentQRCode.provider} payment QR code`} className="h-full w-full object-contain" /></div> : <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 xl:col-span-2">The payment QR is not configured yet. Please contact the NHAI office.</p>}
+            <div className="mt-5 grid gap-5 xl:grid-cols-[16rem_minmax(0,1fr)] xl:items-start">
+              {paymentQRCode?.imagePath ? <div className="qr-code-canvas flex aspect-square w-full max-w-64 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"><img src={paymentQRCode.imagePath} alt={`${paymentQRCode.provider} payment QR code`} className="h-full w-full object-contain" /></div> : <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 xl:col-span-2">The payment QR is not configured yet. Please contact the NHAI office.</p>}
               <div className="grid gap-4">
                 <label><span className="ui-label text-base">Payment reference <span className="text-red-400">*</span></span><input required maxLength="120" className="ui-input min-h-14 text-base" value={form.paymentReference} onChange={(event) => setForm({ ...form, paymentReference: event.target.value })} /></label>
                 <label><span className="ui-label text-base">Transaction screenshot <span className="text-red-400">*</span></span><input required type="file" accept="image/jpeg,image/png,image/webp" className="ui-input min-h-14 text-base" onChange={(event) => setForm({ ...form, proofFile: event.target.files?.[0] || null })} /></label>
@@ -447,7 +492,7 @@ export const FacilityReservations = () => {
             <label><span className="ui-label text-base">Reservation down payment (PHP) <span className="text-red-500">*</span></span><input required type="number" min="0.01" max="1000000" step="0.01" className="ui-input min-h-14 text-base" value={qrForm.reservationDepositAmount} onChange={(event) => setQrForm({ ...qrForm, reservationDepositAmount: event.target.value })} /></label>
             <label className="sm:col-span-2"><span className="ui-label text-base">Upload a QR image (optional)</span><input type="file" accept="image/jpeg,image/png,image/webp" className="ui-input min-h-14 text-base" onChange={(event) => { const image = event.target.files?.[0] || null; setQrForm({ ...qrForm, image, imagePreview: image ? URL.createObjectURL(image) : '' }); }} /><span className="mt-2 block text-sm leading-6 text-slate-500">JPEG, PNG, or WebP. The QR will be fitted inside the fixed square without stretching.</span></label>
           </div>
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center"><div className="flex h-56 w-56 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">{qrForm.imagePreview || paymentQRCode?.imagePath ? <img src={qrForm.imagePreview || paymentQRCode.imagePath} alt="Payment QR preview" className="h-full w-full object-contain" /> : <span className="px-4 text-base text-slate-500">Add a QR image to preview it here</span>}</div><p className="mt-4 max-w-sm text-sm leading-6 text-slate-600">The QR area stays a fixed square on guest and resident booking screens. The image scales within it.</p></div>
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center"><div className="qr-code-canvas flex h-56 w-56 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">{qrForm.imagePreview || paymentQRCode?.imagePath ? <img src={qrForm.imagePreview || paymentQRCode.imagePath} alt="Payment QR preview" className="h-full w-full object-contain" /> : <span className="px-4 text-base text-slate-500">Add a QR image to preview it here</span>}</div><p className="mt-4 max-w-sm text-sm leading-6 text-slate-600">The QR area stays a fixed square on guest and resident booking screens. The image scales within it.</p></div>
         </div>
         <div className="mt-7 flex flex-col-reverse gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" onClick={() => setShowQrSettings(false)}>Cancel</Button><Button type="submit" disabled={busyId === 'save-qr'}>{busyId === 'save-qr' ? 'Saving…' : 'Save QR settings'}</Button></div>
       </form></div>}

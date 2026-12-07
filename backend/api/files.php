@@ -75,6 +75,30 @@ try {
         exit;
     }
     $user = require_auth($pdo, ['admin', 'resident']);
+    if (($_GET['profile'] ?? '') === '1') {
+        if ($user['role'] !== 'resident' || database_column_type($pdo, 'users', 'profile_image_path') === '') {
+            json_response(['error' => 'Profile image is unavailable.'], 404);
+        }
+        $statement = $pdo->prepare('SELECT profile_image_path FROM users WHERE user_id = ? LIMIT 1');
+        $statement->execute([$user['id']]);
+        $storedName = $statement->fetchColumn();
+        $base = realpath(__DIR__ . '/../storage/profile-images');
+        $path = $base && $storedName ? realpath($base . DIRECTORY_SEPARATOR . basename((string) $storedName)) : false;
+        if (!$base || !$path || !str_starts_with($path, $base . DIRECTORY_SEPARATOR) || !is_file($path)) {
+            json_response(['error' => 'Profile image is unavailable.'], 404);
+        }
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($path);
+        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            json_response(['error' => 'Profile image is unavailable.'], 404);
+        }
+        header_remove('Content-Type');
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: inline; filename="profile-image"');
+        header('Cache-Control: private, no-store');
+        readfile($path);
+        exit;
+    }
     $reservationRefundId = trim((string) ($_GET['reservationRefundId'] ?? ''));
     if ($reservationRefundId !== '') {
         if ($user['role'] !== 'admin') {
@@ -111,15 +135,25 @@ try {
             json_response(['error' => 'Invalid reservation file request.'], 422);
         }
         $statement = $pdo->prepare(
-            'SELECT homeowner_id, proof_stored_name, proof_original_name, proof_mime_type
+            'SELECT homeowner_id, requester_email, proof_stored_name, proof_original_name, proof_mime_type,
+                    EXISTS(
+                        SELECT 1 FROM audit_logs al
+                        WHERE al.entity_type = \'reservation\'
+                          AND al.entity_id = facility_reservations.reservation_id
+                          AND al.action_name = \'reservation.create\'
+                          AND al.actor_user_id = ?
+                    ) AS createdByUser
              FROM facility_reservations WHERE reservation_id = ? LIMIT 1'
         );
-        $statement->execute([$reservationId]);
+        $statement->execute([$user['id'], $reservationId]);
         $file = $statement->fetch();
         if (!$file || !$file['proof_stored_name']) {
             json_response(['error' => 'Reservation proof not found.'], 404);
         }
-        if ($user['role'] === 'resident' && $user['homeownerId'] !== $file['homeowner_id']) {
+        if ($user['role'] === 'resident'
+            && ($user['homeownerId'] !== $file['homeowner_id']
+                || (strcasecmp((string) $user['email'], (string) $file['requester_email']) !== 0
+                    && !(bool) $file['createdByUser']))) {
             json_response(['error' => 'You do not have access to this file.'], 403);
         }
         $base = realpath(__DIR__ . '/../storage/payment-proofs');

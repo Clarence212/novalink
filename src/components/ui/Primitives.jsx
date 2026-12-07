@@ -114,7 +114,7 @@ export const HelpText = ({ children }) => <p className="mt-1.5 text-xs leading-4
 
 export const FieldError = ({ children }) => children ? <p className="mt-1.5 text-xs font-medium text-red-300" role="alert">{children}</p> : null;
 
-export const ConfirmDialog = ({ open, title, description, impact, confirmLabel = 'Confirm', tone = 'danger', busy = false, requireReason = false, reason = '', onReasonChange, onConfirm, onCancel }) => {
+export const ConfirmDialog = ({ open, title, description, impact, confirmLabel = 'Confirm', tone = 'danger', busy = false, requireReason = false, reason = '', onReasonChange, onConfirm, onCancel, light = false }) => {
   const titleId = useId();
   const descriptionId = useId();
   const cancelRef = useRef(null);
@@ -147,16 +147,16 @@ export const ConfirmDialog = ({ open, title, description, impact, confirmLabel =
   const blocked = busy || (requireReason && reason.trim().length < 3);
   return (
     <div className="ui-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onCancel?.()}>
-      <section ref={dialogRef} className="ui-modal max-w-lg" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
+      <section ref={dialogRef} className={`ui-modal ${light ? 'max-w-xl border-slate-200 bg-white p-6 shadow-xl shadow-slate-900/15' : 'max-w-lg'}`} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
         <div className="flex items-start gap-4">
-          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${tone === 'danger' ? 'bg-red-950 text-red-400' : 'bg-amber-950 text-amber-400'}`}><AlertTriangle className="h-5 w-5" /></span>
+          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${tone === 'danger' ? (light ? 'bg-red-100 text-red-700' : 'bg-red-950 text-red-400') : (light ? 'bg-amber-100 text-amber-800' : 'bg-amber-950 text-amber-400')}`}><AlertTriangle className="h-5 w-5" /></span>
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-lg font-bold text-slate-100">{title}</h2>
-            <p id={descriptionId} className="mt-1 text-sm leading-5 text-slate-400">{description}</p>
+            <h2 id={titleId} className={`text-xl font-extrabold ${light ? 'text-slate-950' : 'text-slate-100'}`}>{title}</h2>
+            <p id={descriptionId} className={`mt-1 text-base leading-6 ${light ? 'text-slate-600' : 'text-slate-400'}`}>{description}</p>
           </div>
-          <button type="button" onClick={onCancel} disabled={busy} className="rounded-lg p-1 text-slate-500 hover:bg-slate-800 hover:text-white" aria-label="Close confirmation"><X className="h-5 w-5" /></button>
+          <button type="button" onClick={onCancel} disabled={busy} className={`rounded-lg p-1 ${light ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-slate-500 hover:bg-slate-800 hover:text-white'}`} aria-label="Close confirmation"><X className="h-5 w-5" /></button>
         </div>
-        {impact && <div className="mt-4 rounded-xl border border-amber-800/50 bg-amber-950/30 p-3 text-xs leading-5 text-amber-200"><strong>Impact:</strong> {impact}</div>}
+        {impact && <p className={`mt-5 border-l-4 border-amber-400 pl-4 text-sm leading-6 ${light ? 'text-slate-700' : 'text-amber-200'}`}><strong className="text-amber-800">Impact:</strong> {impact}</p>}
         {requireReason && <label className="mt-4 block text-xs font-bold text-slate-300">Reason <span className="text-red-400">*</span><textarea autoFocus rows="3" maxLength="500" value={reason} onChange={(event) => onReasonChange?.(event.target.value)} className="ui-input mt-2 resize-none" placeholder="Explain why this action is necessary." /><HelpText>This reason is recorded for administrators and audit review.</HelpText></label>}
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button ref={cancelRef} type="button" variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>

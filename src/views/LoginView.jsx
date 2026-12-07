@@ -24,6 +24,11 @@ const EMPTY_REGISTRATION = {
   fullName: '',
   email: '',
   requestedAddress: '',
+  requestedBlockLot: '',
+  requestedStreet: '',
+  residencyType: 'homeowner',
+  requestedOwnerName: '',
+  requestedOwnerEmail: '',
   password: '',
   confirmPassword: '',
   acceptedTerms: false,
@@ -182,11 +187,26 @@ export const LoginView = ({
     const normalized = {
       fullName: regData.fullName.trim(),
       email: regData.email.trim().toLowerCase(),
-      requestedAddress: regData.requestedAddress.trim(),
+      requestedAddress: [regData.requestedBlockLot.trim(), regData.requestedStreet.trim()].filter(Boolean).join(', '),
+      residencyType: regData.residencyType,
+      requestedOwnerName: regData.requestedOwnerName.trim(),
+      requestedOwnerEmail: regData.requestedOwnerEmail.trim().toLowerCase(),
     };
 
-    if (!normalized.fullName || !normalized.email || !normalized.requestedAddress) {
-      setRegError('Complete your name, email address, and household address.');
+    if (!normalized.fullName || !normalized.email || !regData.requestedBlockLot.trim() || !regData.requestedStreet.trim()) {
+      setRegError('Complete your name, email address, block and lot, and street.');
+      return;
+    }
+    if (normalized.requestedAddress.length > 190) {
+      setRegError('Your combined household address must be 190 characters or fewer.');
+      return;
+    }
+    if (normalized.residencyType === 'renter' && (!normalized.requestedOwnerName || !normalized.requestedOwnerEmail)) {
+      setRegError('Enter the homeowner’s name and email so the administrator can connect you to the correct household.');
+      return;
+    }
+    if (normalized.requestedOwnerEmail && normalized.requestedOwnerEmail === normalized.email) {
+      setRegError('A renter must enter the homeowner’s email, not their own email.');
       return;
     }
     if (!passwordChecks.length || !passwordChecks.letter || !passwordChecks.number) {
@@ -255,6 +275,9 @@ export const LoginView = ({
           fullName: regData.fullName,
           email: regData.email,
           requestedAddress: regData.requestedAddress,
+          residencyType: regData.residencyType,
+          requestedOwnerName: regData.requestedOwnerName,
+          requestedOwnerEmail: regData.requestedOwnerEmail,
           password: regData.password,
           role: 'resident',
         },
@@ -332,29 +355,33 @@ export const LoginView = ({
     <div className="auth-portal min-h-screen overflow-x-hidden bg-slate-900 flex flex-col">
       <div className="flex flex-1 items-stretch justify-center px-0 py-0 sm:items-center sm:px-4 sm:py-8">
         { }
-        <div className="grid min-h-0 w-full max-w-6xl grid-cols-1 overflow-hidden bg-white shadow-2xl shadow-black/25 sm:rounded-3xl md:min-h-[680px] md:grid-cols-12">
+        <div className="grid min-h-0 w-full max-w-7xl grid-cols-1 overflow-hidden bg-white shadow-2xl shadow-black/25 sm:rounded-3xl md:min-h-[740px] md:grid-cols-12">
 
         { }
-        <div className="auth-brand-panel relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-700 p-6 text-white sm:p-8 md:col-span-6 lg:p-12">
-          <div className="absolute inset-0" aria-hidden="true">
-            {loginSlides.map((slide, index) => <img key={slide.id} src={slide.imagePath} alt="" aria-hidden="true" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${index === activeLoginSlide ? 'opacity-100' : 'opacity-0'}`} />)}
+        <div className="auth-brand-panel relative flex min-h-[560px] flex-col overflow-hidden text-white md:col-span-6 md:min-h-0">
+          <div className="relative z-10 flex min-h-[280px] flex-1 basis-1/2 flex-col items-center justify-center bg-[#3158ce] px-5 py-8 text-center sm:px-8">
+            <img src="/NHAI_Insignia.png" alt="Novaville Homeowners Association logo" className="h-24 w-24 object-contain drop-shadow-xl sm:h-32 sm:w-32 lg:h-36 lg:w-36" />
+            <div className="mt-4">
+              <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl lg:text-5xl">NovaLink Portal</h1>
+              <p className="mt-2 text-sm font-semibold leading-5 text-blue-100 sm:text-base">Novaville Homeowners’ Association, Inc.</p>
+            </div>
           </div>
-          <div className="auth-brand-overlay absolute inset-0" aria-hidden="true" />
-          <div className="relative z-10 flex flex-col items-center gap-5 text-center sm:gap-7">
-            <img src="/NHAI_Insignia.png" alt="Novaville Homeowners Association logo" className="h-24 w-24 object-contain drop-shadow-xl sm:h-36 sm:w-36 lg:h-40 lg:w-40" />
-            <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl lg:text-4xl">NovaLink Portal</h1>
+          <div className="relative min-h-[280px] flex-1 basis-1/2 overflow-hidden bg-[#3158ce] p-4 sm:p-6">
+            <div className="absolute inset-4 overflow-hidden rounded-2xl bg-slate-200 shadow-md sm:inset-6">
+              {loginSlides.map((slide, index) => <img key={slide.id} src={slide.imagePath} alt="" aria-hidden="true" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${index === activeLoginSlide ? 'opacity-100' : 'opacity-0'}`} />)}
+            </div>
+            {loginSlides.length > 1 && <div className="absolute bottom-8 left-0 right-0 z-10 flex justify-center gap-2 sm:bottom-10" role="group" aria-label="Login slideshow controls">
+              {loginSlides.map((slide, index) => <button key={slide.id} type="button" onClick={() => setActiveLoginSlide(index)} aria-label={`Show slideshow image ${index + 1}`} aria-pressed={index === activeLoginSlide} className={`h-3 rounded-full border border-white/90 shadow transition-all ${index === activeLoginSlide ? 'w-8 bg-white' : 'w-3 bg-white/50 hover:bg-white/90'}`} />)}
+            </div>}
           </div>
-          {loginSlides.length > 1 && <div className="absolute bottom-6 left-0 right-0 z-10 flex justify-center gap-2" role="group" aria-label="Login slideshow controls">
-            {loginSlides.map((slide, index) => <button key={slide.id} type="button" onClick={() => setActiveLoginSlide(index)} aria-label={`Show slideshow image ${index + 1}`} aria-pressed={index === activeLoginSlide} className={`h-3 rounded-full border border-white/80 transition-all ${index === activeLoginSlide ? 'w-8 bg-white' : 'w-3 bg-white/40 hover:bg-white/80'}`} />)}
-          </div>}
         </div>
 
         { }
         <div className="flex flex-col justify-between bg-white p-6 text-slate-800 sm:p-8 md:col-span-6 lg:p-12">
           <div>
             { }
-            <div className="mb-6 sm:mb-8">
-              <h2 className="text-2xl lg:text-3xl font-bold text-slate-900">Welcome Back</h2>
+            <div className="mb-6 sm:mb-9">
+              <h2 className="text-3xl font-bold text-slate-900 sm:text-4xl">Welcome Back</h2>
               <p className="text-slate-500 text-xs mt-1">Sign in to continue to your dashboard</p>
             </div>
 
@@ -597,7 +624,7 @@ export const LoginView = ({
                 <div className="mb-8 pr-12">
                   <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-blue-600">Step {regStep} of 3</p>
                   <h2 id="registration-title" className="mt-2 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">{regStep === 1 ? 'Create your resident account' : regStep === 2 ? 'Verify your email' : 'Registration submitted'}</h2>
-                  <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">{regStep === 1 ? 'Provide your details and household address. An administrator may use the address to suggest an existing household record.' : regStep === 2 ? `We sent a six-digit verification code to ${regData.email}.` : 'Your details are now ready for administrator review.'}</p>
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">{regStep === 1 ? 'Enter your contact details, household address, and residency type.' : regStep === 2 ? `We sent a six-digit verification code to ${regData.email}. After you verify it, your application will be sent for one administrator review.` : 'Your email is verified and your address and household request have been sent for administrator review.'}</p>
                 </div>
 
                 <div className="mb-9 flex max-w-xl items-center" aria-label={`Registration step ${regStep} of 3`}>
@@ -615,7 +642,16 @@ export const LoginView = ({
                   <form onSubmit={handleRegisterOtpSend} className="max-w-xl space-y-5 text-xs">
                     <div><label className="mb-1.5 block font-semibold text-slate-700">Full Name</label><input type="text" required autoComplete="name" placeholder="Full name" value={regData.fullName} onChange={(event) => setRegData({ ...regData, fullName: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600" /></div>
                     <div><label className="mb-1.5 block font-semibold text-slate-700">Email Address</label><input type="email" required autoComplete="email" placeholder="Email" value={regData.email} onChange={(event) => setRegData({ ...regData, email: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600" /></div>
-                    <div><label className="mb-1.5 block font-semibold text-slate-700">Household Address</label><input type="text" required autoComplete="street-address" maxLength={190} placeholder="Block, lot, and street" value={regData.requestedAddress} onChange={(event) => setRegData({ ...regData, requestedAddress: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600" /><p className="mt-1.5 text-[11px] leading-4 text-slate-400">Used only to help the administrator find a possible household record. It will not block registration.</p></div>
+                    <label className="block"><span className="mb-1.5 block font-semibold text-slate-700">I am registering as</span><select required value={regData.residencyType} onChange={(event) => setRegData({ ...regData, residencyType: event.target.value, requestedOwnerName: event.target.value === 'renter' ? regData.requestedOwnerName : '', requestedOwnerEmail: event.target.value === 'renter' ? regData.requestedOwnerEmail : '' })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none focus:border-blue-600"><option value="homeowner">Homeowner</option><option value="renter">Renter</option></select></label>
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <label className="block"><span className="mb-1.5 block font-semibold text-slate-700">Block &amp; lot</span><input type="text" required autoComplete="address-line1" maxLength={100} placeholder="e.g. Block 1, Lot 2" value={regData.requestedBlockLot} onChange={(event) => setRegData({ ...regData, requestedBlockLot: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600" /></label>
+                      <label className="block"><span className="mb-1.5 block font-semibold text-slate-700">Street</span><input type="text" required autoComplete="address-line2" maxLength={120} placeholder="Street name" value={regData.requestedStreet} onChange={(event) => setRegData({ ...regData, requestedStreet: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600" /></label>
+                    </div>
+                    <p className="-mt-2 text-[11px] leading-4 text-slate-500">These address details will be filled into the admin’s household record automatically. Use the same address as your household. No more than two accounts can share an address.</p>
+                    {regData.residencyType === 'renter' && <div className="grid gap-5 sm:grid-cols-2">
+                      <label className="block"><span className="mb-1.5 block font-semibold text-slate-700">Homeowner’s full name</span><input type="text" required maxLength={120} autoComplete="name" placeholder="Name on the homeowner record" value={regData.requestedOwnerName} onChange={(event) => setRegData({ ...regData, requestedOwnerName: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none focus:border-blue-600" /></label>
+                      <label className="block"><span className="mb-1.5 block font-semibold text-slate-700">Homeowner’s email</span><input type="email" required maxLength={190} placeholder="Homeowner email on file" value={regData.requestedOwnerEmail} onChange={(event) => setRegData({ ...regData, requestedOwnerEmail: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none focus:border-blue-600" /></label>
+                    </div>}
                     <div className="grid gap-5 sm:grid-cols-2"><div><label className="mb-1.5 block font-semibold text-slate-700">Password</label><div className="relative"><input type={showRegPassword ? 'text' : 'password'} required autoComplete="new-password" minLength={12} maxLength={128} placeholder="Create password" value={regData.password} onChange={(event) => setRegData({ ...regData, password: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 pr-9 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600" /><button type="button" onClick={() => setShowRegPassword((visible) => !visible)} className="absolute right-1 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600" aria-label={showRegPassword ? 'Hide registration password' : 'Show registration password'}>{showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></div></div><div><label className="mb-1.5 block font-semibold text-slate-700">Confirm Password</label><input type={showRegPassword ? 'text' : 'password'} required autoComplete="new-password" placeholder="Confirm password" value={regData.confirmPassword} onChange={(event) => setRegData({ ...regData, confirmPassword: event.target.value })} className="w-full border-b border-slate-300 bg-transparent px-0 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-600" /></div></div>
                     <div className="grid grid-cols-2 gap-x-5 gap-y-2 border-t border-slate-100 pt-4 text-[11px]">{[[passwordChecks.length, '12+ characters'], [passwordChecks.letter, 'Contains a letter'], [passwordChecks.number, 'Contains a number'], [passwordChecks.matches, 'Passwords match']].map(([passed, label]) => <span key={label} className={`flex items-center gap-1.5 ${passed ? 'font-semibold text-emerald-700' : 'text-slate-500'}`}>{passed ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <Circle className="h-3.5 w-3.5 shrink-0" />}{label}</span>)}</div>
                     <label className="flex cursor-pointer items-start gap-2.5 border-t border-slate-100 pt-4 text-[11px] leading-relaxed text-slate-600"><input type="checkbox" checked={regData.acceptedTerms} onChange={(event) => setRegData({ ...regData, acceptedTerms: event.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600" /><span>I agree to the <a href="/terms-and-conditions" target="_blank" rel="noreferrer" className="font-semibold text-blue-600 hover:underline">Terms and Conditions</a> and acknowledge the <a href="/privacy-policy" target="_blank" rel="noreferrer" className="font-semibold text-blue-600 hover:underline">Privacy Policy</a>.</span></label>
@@ -628,7 +664,7 @@ export const LoginView = ({
                 )}
 
                 {regStep === 3 && (
-                  <div className="max-w-xl"><div className="mb-6 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><CheckCircle2 className="h-7 w-7" /></div><p className="text-sm leading-6 text-slate-600">Your email has been verified. An NHAI administrator will review your account before you can sign in.</p><div className="my-7 border-y border-slate-200 py-5 text-sm text-slate-600"><p className="font-bold text-slate-900">What happens next</p><p className="mt-2 leading-6">You will receive an update after approval. Use <strong>{regData.email}</strong> when signing in.</p></div><button type="button" onClick={closeRegistration} className="bg-blue-600 px-7 py-3 text-xs font-bold text-white transition hover:bg-blue-700">Return to sign in</button></div>
+                  <div className="max-w-xl"><div className="mb-6 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600"><CheckCircle2 className="h-7 w-7" /></div><p className="text-sm leading-6 text-slate-600">Your email is verified and your application has been submitted with your household address.</p><div className="my-7 border-y border-amber-200 bg-amber-50 px-4 py-4 text-sm text-amber-950"><p className="font-bold">You cannot sign in yet</p><p className="mt-1 leading-6">Your account remains unverified for access until an NHAI administrator reviews and approves your email and household details. You can sign in after approval.</p></div><p className="text-sm text-slate-600">We’ll send an update to <strong>{regData.email}</strong> when the review is complete.</p><button type="button" onClick={closeRegistration} className="mt-6 bg-blue-600 px-7 py-3 text-xs font-bold text-white transition hover:bg-blue-700">Return to sign in</button></div>
                 )}
               </div>
             </main>

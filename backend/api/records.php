@@ -8,9 +8,11 @@ require_once __DIR__ . '/../services/EmailService.php';
 function homeowner_for_user(PDO $pdo, string $userId): array
 {
     $statement = $pdo->prepare(
-        "SELECT h.homeowner_id AS id, h.owner_name AS ownerName, h.email
+        "SELECT h.homeowner_id AS id, h.owner_name AS ownerName, h.email,
+                u.residency_type AS residencyType
          FROM homeowner_user_links hul
          JOIN homeowners h ON h.homeowner_id = hul.homeowner_id
+         JOIN users u ON u.user_id = hul.user_id
          WHERE hul.user_id = ? AND h.record_status = 'active' LIMIT 1"
     );
     $statement->execute([$userId]);
@@ -397,6 +399,24 @@ try {
                 );
                 $insert->execute([$id, $roleMap[$role], $fullName, $email, password_hash($password, PASSWORD_DEFAULT), $actor['id']]);
                 if ($role === 'resident' && $homeownerId) {
+                    $lockedHomeowner = fetch_row(
+                        $pdo,
+                        "SELECT homeowner_id FROM homeowners WHERE homeowner_id = ? AND record_status = 'active' LIMIT 1 FOR UPDATE",
+                        [$homeownerId]
+                    );
+                    if (!$lockedHomeowner) {
+                        throw new RuntimeException('The selected homeowner record is unavailable.');
+                    }
+                    $linkedCount = fetch_row(
+                        $pdo,
+                        "SELECT COUNT(*) AS accountCount FROM homeowner_user_links hul
+                         JOIN users linked_user ON linked_user.user_id = hul.user_id
+                         WHERE hul.homeowner_id = ? AND linked_user.account_status IN ('pending', 'active', 'inactive')",
+                        [$homeownerId]
+                    );
+                    if ((int) ($linkedCount['accountCount'] ?? 0) >= 2) {
+                        throw new RuntimeException('This household already has the maximum of two resident accounts.');
+                    }
                     $link = $pdo->prepare(
                         "INSERT INTO homeowner_user_links (homeowner_id, user_id, linked_by_user_id)
                          SELECT homeowner_id, ?, ? FROM homeowners
@@ -439,7 +459,10 @@ try {
                 $before = fetch_row(
                     $pdo,
                     "SELECT u.user_id AS id, u.email, u.full_name AS fullName,
-                            u.account_status AS status, r.role_name AS role
+                            u.account_status AS status, u.email_verified AS emailVerified,
+                            u.requested_address AS requestedAddress, u.residency_type AS residencyType,
+                            u.requested_owner_name AS requestedOwnerName,
+                            u.requested_owner_email AS requestedOwnerEmail, r.role_name AS role
                      FROM users u JOIN roles r ON r.role_id = u.role_id
                      WHERE u.user_id = ? LIMIT 1 FOR UPDATE",
                     [$id]
@@ -448,6 +471,7 @@ try {
                     $pdo->rollBack();
                     json_response(['error' => 'User not found.'], 404);
                 }
+                $existingHouseholdLink = null;
                 if ($status === 'active' && $before['role'] === 'resident') {
                     $homeownerLink = fetch_row(
                         $pdo,
@@ -456,6 +480,92 @@ try {
                          WHERE hul.user_id = ? LIMIT 1",
                         [$id]
                     );
+                    $existingHouseholdLink = $homeownerLink['homeowner_id'] ?? null;
+                }
+                $approvedHouseholdId = null;
+                if ($status === 'active' && $before['role'] === 'resident'
+                    && $before['status'] === 'pending' && $before['requestedAddress']
+                    && !$existingHouseholdLink) {
+                    if (!(bool) $before['emailVerified']) {
+                        $pdo->rollBack();
+                        json_response(['error' => 'Verify the resident email before approving the registration.'], 422);
+                    }
+                    $createHousehold = filter_var($input['createHousehold'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                    if ($createHousehold) {
+                        if ($before['residencyType'] !== 'homeowner') {
+                            $pdo->rollBack();
+                            json_response(['error' => 'A renter must be linked to an existing homeowner record.'], 422);
+                        }
+                        $blockLot = required_string($input, 'newHouseholdBlockLot', 100, 'Block and lot');
+                        $street = required_string($input, 'newHouseholdStreet', 120, 'Street');
+                        $contactNumber = optional_string($input, 'newHouseholdContactNumber', 30) ?? '';
+                        $duplicateHousehold = fetch_row(
+                            $pdo,
+                            "SELECT homeowner_id FROM homeowners
+                             WHERE record_status = 'active'
+                               AND LOWER(TRIM(block_lot)) = LOWER(TRIM(?))
+                               AND LOWER(TRIM(street)) = LOWER(TRIM(?))
+                             LIMIT 1 FOR UPDATE",
+                            [$blockLot, $street]
+                        );
+                        if ($duplicateHousehold) {
+                            $pdo->rollBack();
+                            json_response(['error' => 'A homeowner record already exists at that block, lot, and street. Select the existing record instead.'], 409);
+                        }
+                        $approvedHouseholdId = uuid_v4();
+                        $pdo->prepare(
+                            'INSERT INTO homeowners
+                             (homeowner_id, owner_name, block_lot, street, contact_number, email)
+                             VALUES (?, ?, ?, ?, ?, ?)'
+                        )->execute([
+                            $approvedHouseholdId, $before['fullName'], $blockLot, $street,
+                            $contactNumber, $before['email'],
+                        ]);
+                        $homeowner = [
+                            'id' => $approvedHouseholdId,
+                            'ownerName' => $before['fullName'],
+                            'email' => $before['email'],
+                        ];
+                    } else {
+                        $approvedHouseholdId = required_string($input, 'homeownerId', 36, 'Household record');
+                        $homeowner = fetch_row(
+                            $pdo,
+                            "SELECT homeowner_id AS id, owner_name AS ownerName, email
+                             FROM homeowners WHERE homeowner_id = ? AND record_status = 'active'
+                             LIMIT 1 FOR UPDATE",
+                            [$approvedHouseholdId]
+                        );
+                    }
+                    if (!$homeowner) {
+                        $pdo->rollBack();
+                        json_response(['error' => 'Select an active household record before approving this resident.'], 422);
+                    }
+                    if ($before['residencyType'] === 'renter') {
+                        $ownerNameMatches = mb_strtolower(trim((string) $before['requestedOwnerName']), 'UTF-8')
+                            === mb_strtolower(trim((string) $homeowner['ownerName']), 'UTF-8');
+                        $ownerEmailMatches = strcasecmp((string) $before['requestedOwnerEmail'], (string) $homeowner['email']) === 0;
+                        if (!$ownerNameMatches || !$ownerEmailMatches) {
+                            $pdo->rollBack();
+                            json_response(['error' => 'The renter’s supplied homeowner name and email do not match the selected household record. Verify the details or choose the correct record.'], 422);
+                        }
+                    }
+                    $linkedCount = fetch_row(
+                        $pdo,
+                        "SELECT COUNT(*) AS accountCount
+                         FROM homeowner_user_links hul
+                         JOIN users linked_user ON linked_user.user_id = hul.user_id
+                         WHERE hul.homeowner_id = ? AND hul.user_id <> ?
+                           AND linked_user.account_status IN ('pending', 'active', 'inactive')",
+                        [$approvedHouseholdId, $id]
+                    );
+                    if ((int) ($linkedCount['accountCount'] ?? 0) >= 2) {
+                        $pdo->rollBack();
+                        json_response(['error' => 'This household already has two resident accounts. Remove or unlink an account before approving another.'], 409);
+                    }
+                    $link = $pdo->prepare(
+                        'INSERT INTO homeowner_user_links (homeowner_id, user_id, linked_by_user_id) VALUES (?, ?, ?)'
+                    );
+                    $link->execute([$approvedHouseholdId, $id, $actor['id']]);
                 }
                 if ($before['role'] === 'admin' && $before['status'] === 'active' && $status !== 'active') {
                     $activeAdmins = $pdo->query(
@@ -498,10 +608,21 @@ try {
                 }
                 throw $error;
             }
-            audit_log($pdo, $actor['id'], 'user.status', 'user', $id, $before, ['status' => $status, 'reason' => $reason]);
+            audit_log($pdo, $actor['id'], 'user.status', 'user', $id, $before, [
+                'status' => $status,
+                'reason' => $reason,
+                'homeownerId' => $approvedHouseholdId,
+            ]);
+            if ($status === 'active' && $approvedHouseholdId) {
+                audit_log($pdo, $actor['id'], 'user.homeowner_linked', 'user', $id, null, [
+                    'homeownerId' => $approvedHouseholdId,
+                ]);
+            }
             $mailSent = safe_notification(
                 $pdo, $before['email'], $before['fullName'], 'NovaLink account status updated',
-                "Your NovaLink account status is now {$status}." . ($reason ? " Reason: {$reason}" : '') . ' Contact the NHAI office if you have questions.',
+                $approvedHouseholdId
+                    ? 'Your email and household address were reviewed and your NovaLink resident account is approved. You can now sign in and use resident services.'
+                    : "Your NovaLink account status is now {$status}." . ($reason ? " Reason: {$reason}" : '') . ' Contact the NHAI office if you have questions.',
                 'account_status'
             );
             json_response(['success' => true, 'emailDelivered' => $mailSent]);
@@ -656,6 +777,7 @@ try {
                     $pdo,
                     "SELECT u.user_id AS id, u.full_name AS fullName, u.email,
                             u.role_id AS roleId, r.role_name AS role, u.account_status AS status,
+                            u.requested_address AS requestedAddress,
                             h.homeowner_id AS homeownerId
                      FROM users u JOIN roles r ON r.role_id = u.role_id
                      LEFT JOIN homeowner_user_links hul ON hul.user_id = u.user_id
@@ -674,6 +796,11 @@ try {
                 }
                 $homeownerChanged = $role === 'resident'
                     && (string) ($before['homeownerId'] ?? '') !== (string) $homeownerId;
+                if ($before['status'] === 'pending' && $before['role'] === 'resident'
+                    && $before['requestedAddress'] && $homeownerChanged) {
+                    $pdo->rollBack();
+                    json_response(['error' => 'Review and link this registration from the resident approval action so the address, household, and account are approved together.'], 409);
+                }
                 if ($homeownerChanged && !$confirmAccessChange) {
                     $pdo->rollBack();
                     json_response(['error' => 'Confirm the homeowner-link change explicitly before saving.'], 422);
@@ -704,6 +831,23 @@ try {
                 $update->execute([$fullName, $email, $roleMap[$role], $emailChanged ? 1 : 0, $emailChanged ? 1 : 0, $id]);
                 $pdo->prepare('DELETE FROM homeowner_user_links WHERE user_id = ?')->execute([$id]);
                 if ($role === 'resident' && $homeownerId) {
+                    $lockedHomeowner = fetch_row(
+                        $pdo,
+                        "SELECT homeowner_id FROM homeowners WHERE homeowner_id = ? AND record_status = 'active' LIMIT 1 FOR UPDATE",
+                        [$homeownerId]
+                    );
+                    if (!$lockedHomeowner) throw new RuntimeException('The selected homeowner record is unavailable.');
+                    $linkedCount = fetch_row(
+                        $pdo,
+                        "SELECT COUNT(*) AS accountCount FROM homeowner_user_links hul
+                         JOIN users linked_user ON linked_user.user_id = hul.user_id
+                         WHERE hul.homeowner_id = ? AND hul.user_id <> ?
+                           AND linked_user.account_status IN ('pending', 'active', 'inactive')",
+                        [$homeownerId, $id]
+                    );
+                    if ((int) ($linkedCount['accountCount'] ?? 0) >= 2) {
+                        throw new RuntimeException('This household already has the maximum of two resident accounts.');
+                    }
                     $link = $pdo->prepare(
                         "INSERT INTO homeowner_user_links (homeowner_id, user_id, linked_by_user_id)
                          SELECT homeowner_id, ?, ? FROM homeowners
@@ -1185,8 +1329,10 @@ try {
                 $pass = fetch_row(
                     $pdo,
                     "SELECT visitor_pass_id, pass_code, pass_status FROM visitor_passes
-                     WHERE visitor_pass_id = ? AND homeowner_id = ? AND pass_status = 'active' FOR UPDATE",
-                    [$id, $homeowner['id']]
+                     WHERE visitor_pass_id = ? AND homeowner_id = ?
+                       AND (created_by_user_id = ? OR (? = 'homeowner' AND created_by_user_id IS NULL))
+                       AND pass_status = 'active' FOR UPDATE",
+                    [$id, $homeowner['id'], $actor['id'], $homeowner['residencyType']]
                 );
                 if (!$pass) {
                     $pdo->rollBack();
@@ -1194,8 +1340,9 @@ try {
                 }
                 $pdo->prepare(
                     "UPDATE visitor_passes SET pass_status = 'cancelled', cancelled_at = UTC_TIMESTAMP()
-                     WHERE visitor_pass_id = ?"
-                )->execute([$id]);
+                     WHERE visitor_pass_id = ?
+                       AND (created_by_user_id = ? OR (? = 'homeowner' AND created_by_user_id IS NULL))"
+                )->execute([$id, $actor['id'], $homeowner['residencyType']]);
                 required_audit_log(
                     $pdo, $actor['id'], 'visitor_pass.cancel', 'visitor_pass', $id,
                     ['status' => 'active'], ['status' => 'cancelled']
@@ -2149,20 +2296,50 @@ try {
             $subject = required_string($input, 'subject', 160, 'Subject');
             $description = required_string($input, 'description', 10000, 'Description');
             $id = uuid_v4();
+            $messageId = uuid_v4();
+            $chatReady = concern_messages_available($pdo);
+            $pdo->beginTransaction();
             $insert = $pdo->prepare(
                 'INSERT INTO concerns
                  (concern_id, homeowner_id, submitted_by_user_id, concern_type, subject, description)
                  VALUES (?, ?, ?, ?, ?, ?)'
             );
             $insert->execute([$id, $homeowner['id'], $actor['id'], $type, $subject, $description]);
+            if ($chatReady) {
+                $firstMessage = $pdo->prepare(
+                    "INSERT INTO concern_messages (message_id, concern_id, sender_user_id, sender_role, message_text)
+                     VALUES (?, ?, ?, 'resident', ?)"
+                );
+                $firstMessage->execute([$messageId, $id, $actor['id'], $description]);
+            }
+            $pdo->commit();
             audit_log($pdo, $actor['id'], 'concern.create', 'concern', $id, null, ['subject' => $subject, 'type' => $type]);
             json_response(['success' => true, 'id' => $id], 201);
         }
-        if ($action === 'respond') {
+        if ($action === 'status') {
             $actor = require_auth($pdo, ['admin']);
             $id = required_string($input, 'id', 36, 'Concern ID');
-            $response = required_string($input, 'response', 10000, 'Response');
-            $status = require_choice($input, 'status', ['in-progress', 'resolved']);
+            $status = require_choice($input, 'status', ['pending', 'in-progress', 'resolved']);
+            $concern = fetch_row($pdo, 'SELECT status FROM concerns WHERE concern_id = ?', [$id]);
+            if (!$concern) {
+                json_response(['error' => 'Concern not found.'], 404);
+            }
+            $update = $pdo->prepare('UPDATE concerns SET status = ? WHERE concern_id = ?');
+            $update->execute([$status, $id]);
+            audit_log($pdo, $actor['id'], 'concern.status', 'concern', $id, ['status' => $concern['status']], ['status' => $status]);
+            json_response(['success' => true, 'status' => $status]);
+        }
+        if ($action === 'reply' || $action === 'respond') {
+            $actor = require_auth($pdo, ['admin', 'resident']);
+            if (!concern_messages_available($pdo)) {
+                json_response(['error' => 'Concern conversations are not enabled until migration 015 is applied.'], 409);
+            }
+            $id = required_string($input, 'id', 36, 'Concern ID');
+            $message = required_string($input, 'message', 10000, 'Message');
+            $isAdmin = $actor['role'] === 'admin';
+            if (!$isAdmin && $actor['role'] !== 'resident') {
+                json_response(['error' => 'Only residents and administrators can reply to concerns.'], 403);
+            }
             $concern = fetch_row(
                 $pdo,
                 'SELECT c.*, h.owner_name, h.email FROM concerns c JOIN homeowners h ON h.homeowner_id = c.homeowner_id WHERE c.concern_id = ?',
@@ -2171,16 +2348,40 @@ try {
             if (!$concern) {
                 json_response(['error' => 'Concern not found.'], 404);
             }
-            $update = $pdo->prepare(
-                'UPDATE concerns SET status = ?, admin_response = ?, responded_by_user_id = ?, responded_at = UTC_TIMESTAMP() WHERE concern_id = ?'
+            if (!$isAdmin) {
+                $homeowner = homeowner_for_user($pdo, $actor['id']);
+                $ownsConcern = $homeowner['id'] === $concern['homeowner_id']
+                    && (($concern['submitted_by_user_id'] ?? null) === $actor['id']
+                        || (($concern['submitted_by_user_id'] ?? null) === null && $homeowner['residencyType'] === 'homeowner'));
+                if (!$ownsConcern) {
+                    json_response(['error' => 'You can only reply to concerns submitted by your account.'], 403);
+                }
+            }
+
+            $status = $concern['status'];
+            if (!$isAdmin && $status === 'resolved') {
+                $status = 'pending';
+            }
+
+            $pdo->beginTransaction();
+            $messageId = uuid_v4();
+            $insertMessage = $pdo->prepare(
+                'INSERT INTO concern_messages (message_id, concern_id, sender_user_id, sender_role, message_text)
+                 VALUES (?, ?, ?, ?, ?)'
             );
-            $update->execute([$status, $response, $actor['id'], $id]);
-            audit_log($pdo, $actor['id'], 'concern.respond', 'concern', $id, ['status' => $concern['status']], ['status' => $status]);
-            $mailSent = safe_notification(
-                $pdo, $concern['email'], $concern['owner_name'], 'NovaLink concern update: ' . $concern['subject'],
-                "Status: {$status}\n\nOfficial response:\n{$response}", 'concern_update'
-            );
-            json_response(['success' => true, 'emailDelivered' => $mailSent]);
+            $insertMessage->execute([$messageId, $id, $actor['id'], $actor['role'], $message]);
+            if ($isAdmin) {
+                $update = $pdo->prepare(
+                    'UPDATE concerns SET admin_response = ?, responded_by_user_id = ?, responded_at = UTC_TIMESTAMP() WHERE concern_id = ?'
+                );
+                $update->execute([$message, $actor['id'], $id]);
+            } elseif ($status !== $concern['status']) {
+                $update = $pdo->prepare('UPDATE concerns SET status = ? WHERE concern_id = ?');
+                $update->execute([$status, $id]);
+            }
+            $pdo->commit();
+            audit_log($pdo, $actor['id'], 'concern.reply', 'concern', $id, ['status' => $concern['status']], ['status' => $status, 'senderRole' => $actor['role']]);
+            json_response(['success' => true, 'messageId' => $messageId]);
         }
     }
 
@@ -2253,11 +2454,13 @@ try {
             $vehicleId = required_string($input, 'vehicleId', 36, 'Vehicle ID');
             $vehicle = fetch_row(
                 $pdo,
-                "SELECT vehicle_id FROM vehicles WHERE vehicle_id = ? AND homeowner_id = ? AND approval_status = 'approved'",
-                [$vehicleId, $homeowner['id']]
+                "SELECT vehicle_id FROM vehicles
+                 WHERE vehicle_id = ? AND homeowner_id = ? AND approval_status = 'approved'
+                   AND (submitted_by_user_id = ? OR (? = 'homeowner' AND submitted_by_user_id IS NULL))",
+                [$vehicleId, $homeowner['id'], $actor['id'], $homeowner['residencyType']]
             );
             if (!$vehicle) {
-                json_response(['error' => 'Only an approved vehicle linked to your homeowner record is eligible.'], 422);
+                json_response(['error' => 'Only an approved vehicle registered by your account is eligible for renewal.'], 422);
             }
             $period = system_setting($pdo, 'sticker_renewal_period', gmdate('Y') . '-' . ((int) gmdate('Y') + 1));
             $existing = fetch_row(

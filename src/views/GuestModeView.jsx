@@ -31,6 +31,12 @@ const timeToMinutes = (value) => {
   return hours * 60 + minutes;
 };
 const minutesToTime = (value) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+const nearestAvailableTime = (options, requested) => {
+  if (!options.length) return '';
+  const requestedMinutes = timeToMinutes(requested);
+  if (requestedMinutes === null) return options[0];
+  return options.find((value) => timeToMinutes(value) >= requestedMinutes) || options[options.length - 1];
+};
 const displayTime = (value) => {
   const minutes = timeToMinutes(value);
   if (minutes === null) return value;
@@ -104,6 +110,7 @@ export const GuestModeView = () => {
   const [submitted, setSubmitted] = useState(false);
   const [submittingReservation, setSubmittingReservation] = useState(false);
   const [reservationSubmitError, setReservationSubmitError] = useState('');
+  const [timeAdjustmentMessage, setTimeAdjustmentMessage] = useState('');
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
@@ -174,14 +181,17 @@ export const GuestModeView = () => {
 
   const availableStartTimes = timeChoices.filter((value) => {
     const minutes = timeToMinutes(value);
-    return minutes < closingMinutes && minutes >= timeToMinutes(form.date ? earliestStartTime(form.date) : minutesToTime(openingMinutes))
+    return minutes + 30 <= closingMinutes && minutes >= timeToMinutes(form.date ? earliestStartTime(form.date) : minutesToTime(openingMinutes))
       && !conflictsWithBusyTime(minutes, minutes + 30, busyTimes, bufferMinutes);
   });
-  const availableEndTimes = timeChoices.filter((value) => {
+  const endChoicesFor = (startTime) => timeChoices.filter((value) => {
     const end = timeToMinutes(value);
-    const start = timeToMinutes(form.startTime);
+    const start = timeToMinutes(startTime);
     return start !== null && end > start && end <= closingMinutes && !conflictsWithBusyTime(start, end, busyTimes, bufferMinutes);
   });
+  const availableEndTimes = endChoicesFor(form.startTime);
+  const availableStartTimesKey = availableStartTimes.join('|');
+  const busyTimesKey = busyTimes.map((range) => `${range.start}-${range.end}`).join('|');
   const selectedTimeUnavailable = (() => {
     const start = timeToMinutes(form.startTime);
     const end = timeToMinutes(form.endTime);
@@ -191,6 +201,29 @@ export const GuestModeView = () => {
     if (form.date === todayKey && start < timeToMinutes(earliestStartTime(form.date))) return true;
     return conflictsWithBusyTime(start, end, busyTimes, bufferMinutes);
   })();
+
+  useEffect(() => {
+    if (!form.date || availabilityLoading || availabilityError) return;
+    const startWasUnavailable = Boolean(form.startTime && !availableStartTimes.includes(form.startTime));
+    const nextStart = availableStartTimes.includes(form.startTime)
+      ? form.startTime
+      : nearestAvailableTime(availableStartTimes, form.startTime);
+    const nextEndOptions = endChoicesFor(nextStart);
+    const endWasUnavailable = Boolean(form.endTime && !nextEndOptions.includes(form.endTime));
+    const nextEnd = nextEndOptions.includes(form.endTime)
+      ? form.endTime
+      : nearestAvailableTime(nextEndOptions, form.endTime);
+    if (startWasUnavailable || endWasUnavailable) {
+      setTimeAdjustmentMessage(nextStart && nextEnd
+        ? `The selected time overlapped an unavailable period, so it was adjusted to ${displayTime(nextStart)}–${displayTime(nextEnd)}.`
+        : 'No available time remains for this selection. Choose another date or facility.');
+    }
+    if (nextStart !== form.startTime || nextEnd !== form.endTime) {
+      setForm((previous) => previous.startTime === nextStart && previous.endTime === nextEnd
+        ? previous
+        : { ...previous, startTime: nextStart, endTime: nextEnd });
+    }
+  }, [form.date, form.facilityId, form.startTime, form.endTime, availabilityLoading, availabilityError, availableStartTimesKey, busyTimesKey, bufferMinutes, closingMinutes]);
   const reservationRequirements = [];
   if (!form.facilityId) reservationRequirements.push('Choose a facility.');
   if (!form.date) reservationRequirements.push('Choose an available date.');
@@ -254,6 +287,7 @@ export const GuestModeView = () => {
 
   const selectDate = (date) => {
     const dateKey = toDateKey(date);
+    setTimeAdjustmentMessage('');
     setForm((previous) => ({
       ...previous,
       date: dateKey,
@@ -319,6 +353,19 @@ export const GuestModeView = () => {
 
       if (result?.success) {
         setSubmitted(true);
+      } else if (/unavailable|no longer available|conflict/i.test(result?.message || '')) {
+        setReservationSubmitError('That time was taken before submission. Refreshing availability; review the adjusted time and submit again.');
+        setTimeAdjustmentMessage('That slot was just taken. Finding the next available time…');
+        setAvailabilityLoading(true);
+        try {
+          setAvailability(await apiFetchFacilityAvailability(availabilityMonth));
+          setAvailabilityError(false);
+        } catch {
+          setAvailabilityError(true);
+          setTimeAdjustmentMessage('Availability could not be refreshed. Please select another date or reload the page.');
+        } finally {
+          setAvailabilityLoading(false);
+        }
       } else {
         setReservationSubmitError(result?.message || 'The request was not submitted. Check the information and try again.');
       }
@@ -606,6 +653,7 @@ export const GuestModeView = () => {
                               key={facility.id}
                               aria-pressed={active}
                               onClick={() => {
+                                setTimeAdjustmentMessage('');
                                 setForm((previous) => ({
                                   ...previous,
                                   facilityId: facility.id,
@@ -828,13 +876,14 @@ export const GuestModeView = () => {
                             ) : (
                           <div className="mt-3 grid gap-3 sm:grid-cols-2">
                                 <label className="text-base font-semibold text-slate-800">Start time
-                                  <TimeEntry className="mt-2" disabled={availabilityLoading || availabilityError || !availableStartTimes.length} value={form.startTime} onChange={(value) => setForm((previous) => ({ ...previous, startTime: value, endTime: '' }))} />
+                                  <TimeEntry options={availableStartTimes} optionLabel={displayTime} ariaLabel="Available start times" placeholder="Choose a start time" className="mt-2" disabled={availabilityLoading || availabilityError || !availableStartTimes.length} value={form.startTime} onChange={(value) => { setTimeAdjustmentMessage(''); setForm((previous) => ({ ...previous, startTime: value, endTime: '' })); }} />
                                 </label>
                                 <label className="text-base font-semibold text-slate-800">End time
-                                  <TimeEntry className="mt-2" disabled={!form.startTime || availabilityLoading || availabilityError || !availableEndTimes.length} value={form.endTime} onChange={(value) => setForm((previous) => ({ ...previous, endTime: value }))} />
+                                  <TimeEntry options={availableEndTimes} optionLabel={displayTime} ariaLabel="Available end times" placeholder="Choose an end time" className="mt-2" disabled={!form.startTime || availabilityLoading || availabilityError || !availableEndTimes.length} value={form.endTime} onChange={(value) => { setTimeAdjustmentMessage(''); setForm((previous) => ({ ...previous, endTime: value })); }} />
                                 </label>
                                 {!availableStartTimes.length && !availabilityLoading && form.date && <p className="text-base font-semibold text-red-700 sm:col-span-2">No time choices are available for this date.</p>}
-                                <p className="text-sm text-slate-500 sm:col-span-2">Type an hour and minutes, then choose AM or PM. Use 30-minute increments.</p>
+                                <p className="text-sm leading-6 text-slate-600 sm:col-span-2">Choose from available 30-minute slots. <strong>{bufferMinutes} minutes</strong> are automatically allotted before and after each booking.</p>
+                                {timeAdjustmentMessage && <p className="text-sm font-semibold leading-6 text-amber-800 sm:col-span-2" role="status">{timeAdjustmentMessage}</p>}
                               </div>
                             )}
 
@@ -908,7 +957,7 @@ export const GuestModeView = () => {
                             <h3 className="text-lg font-bold text-slate-900">Pay the down payment</h3>
                             <p className="mt-1 text-base leading-relaxed text-slate-700">Pay <strong>₱{Number(reservationDepositAmount || 500).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</strong> using {paymentQRCode?.provider || 'the payment QR'}, then enter the payment reference and upload a screenshot.</p>
                             {paymentQRCode?.imagePath ? (
-                              <div className="my-3 flex h-48 w-48 items-center justify-center overflow-hidden rounded-xl bg-white p-2">
+                              <div className="my-3 flex aspect-square w-full max-w-64 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
                                 <img src={paymentQRCode.imagePath} alt={`${paymentQRCode.provider} payment QR code`} className="h-full w-full object-contain" />
                               </div>
                             ) : (

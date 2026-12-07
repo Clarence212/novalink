@@ -3,7 +3,6 @@ import { AppProvider, useApp } from './context/AppContext';
 import { LoginView } from './views/LoginView';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
-import { SiteFooter } from './components/SiteFooter';
 import { Toast } from './components/Toast';
 import { NotificationCenter } from './components/NotificationCenter';
 
@@ -30,6 +29,7 @@ import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { NotificationPreferences } from './views/NotificationPreferences';
 import { EmailDeliveryDashboard } from './views/EmailDeliveryDashboard';
 import { LoginSlideSettings } from './views/LoginSlideSettings';
+import { ProfileSettings } from './views/ProfileSettings';
 
 const AppContent = () => {
   const {
@@ -46,7 +46,23 @@ const AppContent = () => {
   const [activeView, setActiveView] = useState('dashboard');
   const [showNotifications, setShowNotifications] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
+
+  React.useEffect(() => {
+    if (currentUser?.role !== 'resident' || !currentUser.id) {
+      setDarkMode(false);
+      return;
+    }
+    try { setDarkMode(window.localStorage.getItem(`novalink-dark-mode:${currentUser.id}`) === 'true'); } catch { setDarkMode(false); }
+  }, [currentUser?.id, currentUser?.role]);
+
+  const updateResidentDarkMode = (enabled) => {
+    setDarkMode(Boolean(enabled));
+    if (currentUser?.role === 'resident' && currentUser.id) {
+      try { window.localStorage.setItem(`novalink-dark-mode:${currentUser.id}`, String(Boolean(enabled))); } catch { /* storage can be disabled by browser policy */ }
+    }
+  };
 
   if (isBootstrapping) {
     return (
@@ -121,7 +137,7 @@ const AppContent = () => {
   const allowedViews = {
     admin: new Set(['dashboard', 'homeowners', 'user-management', 'visitor-management', 'announcements', 'login-slideshow', 'reservations', 'dues', 'dues-charts', 'reports', 'concerns', 'vehicles', 'stickers', 'email-log', 'notification-preferences']),
     security: new Set(['dashboard', 'visitor-management', 'announcements', 'notification-preferences']),
-    resident: new Set(['dashboard', 'announcements', 'visitor-management', 'reservations', 'dues', 'concerns', 'vehicles', 'stickers', 'notification-preferences']),
+    resident: new Set(['dashboard', 'announcements', 'visitor-management', 'reservations', 'dues', 'concerns', 'vehicles', 'stickers', 'settings', 'notification-preferences']),
   };
 
   const handleSetView = (view) => {
@@ -138,7 +154,7 @@ const AppContent = () => {
   };
 
   
-  const portalContent = (content) => <div className="portal-light-theme">{content}</div>;
+  const portalContent = (content) => <div className={darkMode ? 'portal-dark-theme' : 'portal-light-theme'}>{content}</div>;
 
   const renderView = () => {
     if (isGuestMode) return <GuestModeView />;
@@ -175,6 +191,7 @@ const AppContent = () => {
       'stickers': <StickerRenewals />,
       'email-log': <EmailDeliveryDashboard />,
       'notification-preferences': <NotificationPreferences />,
+      settings: <ProfileSettings />,
     };
 
     const activeContent = viewMap[activeView] || (role === 'admin' ? <AdminDashboard setActiveView={handleSetView} /> : <ResidentDashboard setActiveView={handleSetView} />);
@@ -184,7 +201,7 @@ const AppContent = () => {
   };
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className={`novalink-app-shell flex h-dvh flex-col overflow-hidden bg-slate-950 text-slate-100 ${darkMode ? 'portal-dark-theme' : ''}`}>
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <Toast />
       {showNotifications && <NotificationCenter onClose={() => setShowNotifications(false)} onOpenPreferences={() => { setShowNotifications(false); handleSetView('notification-preferences'); }} />}
@@ -192,6 +209,9 @@ const AppContent = () => {
       <Navbar
         onSignOut={handleSignOut}
         onOpenNotifications={() => setShowNotifications(true)}
+        onOpenSettings={() => handleSetView('settings')}
+        darkMode={darkMode}
+        onDarkModeChange={updateResidentDarkMode}
         toggleSidebar={() => setSidebarOpen(open => !open)}
       />
 
@@ -202,7 +222,6 @@ const AppContent = () => {
           <AppErrorBoundary resetKey={`${currentUser?.id || 'guest'}:${activeView}`} onReturnToDashboard={() => setActiveView('dashboard')}>
             {renderView()}
           </AppErrorBoundary>
-          <SiteFooter />
         </main>
       </div>
     </div>

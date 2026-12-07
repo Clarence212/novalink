@@ -73,7 +73,7 @@ export const AdminDashboard = ({ setActiveView }) => {
     { id: 'visitor-management', label: 'Visitor Management', description: 'Gate activity and daily logs', icon: Eye },
     { id: 'vehicles', label: 'Vehicles', description: 'Vehicle registry approvals', icon: Car },
     { id: 'stickers', label: 'Sticker Renewals', description: 'Renewal processing', icon: ClipboardList },
-    { id: 'concerns', label: 'Concerns', description: 'Resident service tickets', icon: MessageSquare },
+    { id: 'concerns', label: 'Concerns', description: 'Resident requests and follow-ups', icon: MessageSquare },
     { id: 'announcements', label: 'Announcements', description: 'Community bulletins', icon: Bell },
     { id: 'reports', label: 'Reports', description: 'Operational and financial insights', icon: BarChart3 },
   ];

@@ -24,7 +24,7 @@ const formatTypedClock = (input) => {
   return `${digits.slice(0, hourLength)}:${digits.slice(hourLength, hourLength + 2)}`;
 };
 
-export const TimeEntry = ({ value = '', onChange, disabled = false, className = '' }) => {
+export const TimeEntry = ({ value = '', onChange, disabled = false, className = '', options, optionLabel, placeholder = 'Choose an available time', ariaLabel = 'Available time' }) => {
   const [clock, setClock] = useState(() => from24Hour(value).clock);
   const [period, setPeriod] = useState(() => from24Hour(value).period);
 
@@ -46,6 +46,22 @@ export const TimeEntry = ({ value = '', onChange, disabled = false, className = 
     const parsed = to24Hour(clock, nextPeriod);
     if (parsed) onChange(parsed);
   };
+
+  if (Array.isArray(options)) {
+    return (
+      <select
+        required
+        aria-label={ariaLabel}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        className={`min-h-14 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base font-semibold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      >
+        <option value="">{placeholder}</option>
+        {options.map((option) => <option key={option} value={option}>{optionLabel ? optionLabel(option) : option}</option>)}
+      </select>
+    );
+  }
 
   return (
     <div className={`flex min-w-0 gap-2 ${className}`}>

@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, Camera, Clipboard, Download, IdCard, LogIn, LogOut, Plus,
+  CalendarDays, Camera, Clipboard, Download, History as HistoryIcon, IdCard, LogIn, LogOut, Plus,
   QrCode, Search, ShieldCheck, UsersRound, X,
 } from 'lucide-react';
 import QRCode from 'qrcode';
@@ -19,10 +19,10 @@ const inputClass = 'w-full rounded-xl border border-slate-600 bg-slate-700 px-3 
 const primaryButton = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50';
 const secondaryButton = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-slate-600 bg-slate-700 px-4 py-2 text-xs font-bold text-slate-200 transition hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50';
 const statusClass = {
-  active: 'border-blue-500/40 bg-blue-500/15 text-blue-300',
-  used: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-  cancelled: 'border-slate-500/40 bg-slate-500/15 text-slate-400',
-  expired: 'border-red-500/40 bg-red-500/15 text-red-300',
+  active: 'border-blue-200 bg-blue-50 text-blue-800',
+  used: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  cancelled: 'border-slate-200 bg-slate-100 text-slate-700',
+  expired: 'border-red-200 bg-red-50 text-red-800',
 };
 const ID_TYPES = [
   'Driver License', 'PhilSys National ID', 'Passport', 'UMID',
@@ -345,6 +345,7 @@ const ResidentPasses = () => {
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState('');
   const [cancellingPass, setCancellingPass] = useState(null);
+  const [showHistory, setShowHistory] = useState(false);
   const [today, setToday] = useState(localDate);
   const [form, setForm] = useState({ visitorName: '', contactNumber: '', purpose: '', vehiclePlate: '', visitDate: localDate() });
   useEffect(() => {
@@ -357,6 +358,10 @@ const ResidentPasses = () => {
     if (result.success) { setForm({ visitorName: '', contactNumber: '', purpose: '', vehiclePlate: '', visitDate: localDate() }); setShowForm(false); }
   };
   const cancel = async (id) => { setBusy(id); await cancelVisitorPass(id); setBusy(''); setCancellingPass(null); };
+  const passIsExpired = (pass) => pass.status === 'expired' || pass.visitDate < today;
+  const isInHistory = (pass) => passIsExpired(pass) || pass.status === 'cancelled' || (pass.status === 'used' && Boolean(pass.exitTime));
+  const activePasses = visitorPasses.filter((pass) => !isInHistory(pass));
+  const historyPasses = visitorPasses.filter(isInHistory);
   const copyCode = async (code) => {
     try { await navigator.clipboard.writeText(code); showToast('Visitor pass code copied.', 'success'); }
     catch { showToast(`Pass code: ${code}`, 'info'); }
@@ -380,22 +385,24 @@ const ResidentPasses = () => {
       <div className="mt-5 flex flex-wrap gap-3"><button disabled={busy === 'create'} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white hover:bg-blue-800 disabled:opacity-60"><Plus className="h-5 w-5" /> Generate QR pass</button><button type="button" onClick={() => setShowForm(false)} className="min-h-12 rounded-xl border border-slate-300 bg-white px-5 py-3 text-base font-bold text-slate-700 hover:bg-slate-50">Cancel</button></div>
     </form>}
     <section className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="ui-eyebrow">Visitor access</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">Your passes</h2></div><span className="rounded-full border border-blue-100 bg-white px-4 py-2 text-base font-bold text-blue-800">{visitorPasses.length} {visitorPasses.length === 1 ? 'pass' : 'passes'}</span></div>
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="ui-eyebrow">Visitor access</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">{showHistory ? 'Pass history' : 'Active passes'}</h2></div><div className="flex items-center gap-3"><span className="rounded-full border border-blue-100 bg-white px-4 py-2 text-base font-bold text-blue-800">{showHistory ? historyPasses.length : activePasses.length} {showHistory ? 'history' : 'active'}</span><button type="button" onClick={() => setShowHistory((value) => !value)} className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-bold ${showHistory ? 'border-blue-200 bg-blue-50 text-blue-900' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}><HistoryIcon className="h-4 w-4" />{showHistory ? 'Active passes' : `History (${historyPasses.length})`}</button></div></div>
     <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-      {visitorPasses.map((pass) => {
-        const visitDayPassed = pass.visitDate < today;
-        const qrVisible = !visitDayPassed && pass.status !== 'cancelled' && pass.status !== 'expired';
+      {(showHistory ? historyPasses : activePasses).map((pass) => {
+        const visitDayPassed = passIsExpired(pass);
+        const qrVisible = !showHistory && !visitDayPassed && pass.status !== 'cancelled';
+        const displayStatus = visitDayPassed ? 'expired' : pass.status;
         return <article key={pass.id} className="resident-feature-panel relative overflow-hidden p-5 sm:p-6">
         <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-700 via-blue-500 to-cyan-400" />
-        <div className="flex items-start justify-between gap-3 pt-1"><div><p className="text-sm font-extrabold uppercase tracking-wider text-blue-800">Visitor</p><h3 className="mt-1 text-xl font-extrabold text-slate-950">{pass.visitorName}</h3><p className="mt-1 text-base text-slate-600">{pass.contactNumber}</p></div><PassStatus value={visitDayPassed && pass.status === 'active' ? 'expired' : pass.status} /></div>
-        {qrVisible && <div className="mt-5 grid gap-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="order-2 min-w-0 sm:order-1"><p className="text-sm font-extrabold uppercase tracking-wider text-blue-800">Show this at the gate</p><p className="mt-1 text-base leading-6 text-slate-600">Security scans this code at arrival and departure.</p><div className="mt-4 rounded-xl border border-slate-200 bg-white px-3 py-2.5"><p className="text-sm font-bold text-slate-500">Pass code</p><p className="mt-1 break-all font-mono text-lg font-black tracking-wider text-slate-900">{pass.passCode}</p></div><button type="button" onClick={() => copyCode(pass.passCode)} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 bg-white px-4 text-base font-bold text-blue-800 hover:bg-blue-50"><Clipboard className="h-4 w-4" /> Copy pass code</button></div><div className="order-1 flex justify-center rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:order-2"><PassQr passCode={pass.passCode} /></div></div>}
-        {visitDayPassed && <p className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-base leading-6 text-slate-700">This pass expired after the visit date. The visitor record is still saved.</p>}
+        <div className="flex items-start justify-between gap-3 pt-1"><div><p className="text-sm font-extrabold uppercase tracking-wider text-blue-800">Visitor</p><h3 className="mt-1 text-xl font-extrabold text-slate-950">{pass.visitorName}</h3><p className="mt-1 text-base text-slate-600">{pass.contactNumber}</p></div><PassStatus value={displayStatus} /></div>
+        {qrVisible && <div className="mt-5 grid gap-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"><div className="order-2 min-w-0 sm:order-1"><p className="text-sm font-extrabold uppercase tracking-wider text-blue-800">Show this at the gate</p><p className="mt-1 text-base leading-6 text-slate-600">Security scans this code at arrival and departure.</p><div className="mt-4 rounded-xl border border-slate-200 bg-white px-3 py-2.5"><p className="text-sm font-bold text-slate-500">Pass code</p><p className="mt-1 break-all font-mono text-lg font-black tracking-wider text-slate-900">{pass.passCode}</p></div><button type="button" onClick={() => copyCode(pass.passCode)} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 bg-white px-4 text-base font-bold text-blue-800 hover:bg-blue-50"><Clipboard className="h-4 w-4" /> Copy pass code</button></div><div className="qr-code-canvas order-1 flex justify-center rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:order-2"><PassQr passCode={pass.passCode} /></div></div>}
+        {showHistory && <div className="mt-5 flex flex-col items-start gap-4 border-l-4 border-rose-400 pl-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-extrabold uppercase tracking-wide text-rose-800">{displayStatus === 'expired' ? 'Expired QR record' : 'Inactive QR record'}</p><p className="mt-1 text-sm leading-6 text-slate-600">This QR is kept for your records and can no longer be used at the gate.</p><p className="mt-2 break-all font-mono text-sm font-bold text-slate-800">{pass.passCode}</p></div><div className="qr-code-canvas rounded-xl border border-slate-200 bg-white p-2"><PassQr passCode={pass.passCode} /></div></div>}
+        {visitDayPassed && !showHistory && <p className="mt-5 border-l-4 border-rose-400 pl-4 text-base leading-6 text-rose-900">This pass has expired. Its record and QR are in History.</p>}
         <dl className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2"><div><dt className="text-sm font-bold uppercase tracking-wide text-slate-500">Visit date</dt><dd className="mt-1 text-base font-bold text-slate-900">{pass.visitDate}</dd></div><div><dt className="text-sm font-bold uppercase tracking-wide text-slate-500">Purpose</dt><dd className="mt-1 text-base font-semibold text-slate-800">{pass.purpose}</dd></div>{pass.vehiclePlate && <div className="sm:col-span-2"><dt className="text-sm font-bold uppercase tracking-wide text-slate-500">Vehicle plate</dt><dd className="mt-1 font-mono text-base font-bold text-slate-800">{pass.vehiclePlate}</dd></div>}</dl>
-        {pass.status === 'active' && !visitDayPassed && <button type="button" disabled={busy === pass.id} onClick={() => setCancellingPass(pass)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-base font-bold text-red-700 hover:bg-red-50 disabled:opacity-60"><X className="h-4 w-4" /> Cancel pass</button>}
+        {pass.status === 'active' && !visitDayPassed && !showHistory && <button type="button" disabled={busy === pass.id} onClick={() => setCancellingPass(pass)} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-base font-bold text-red-700 hover:bg-red-50 disabled:opacity-60"><X className="h-4 w-4" /> Cancel pass</button>}
       </article>;
       })}
     </div>
-    {visitorPasses.length === 0 && visitorPassesReady && <div className="resident-feature-panel"><EmptyState icon={UsersRound} title="No visitor passes yet" description="Create a pass when a visitor needs one-time access to the community." action={<button type="button" onClick={() => setShowForm(true)} className="rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white">Create a visitor pass</button>} /></div>}
+    {(showHistory ? historyPasses : activePasses).length === 0 && visitorPassesReady && <div className="resident-feature-panel"><EmptyState icon={showHistory ? HistoryIcon : UsersRound} title={showHistory ? 'No pass history yet' : 'No active visitor passes'} description={showHistory ? 'Used, cancelled, and expired passes will be kept here.' : 'Create a pass when a visitor needs one-time access to the community.'} action={!showHistory && <button type="button" onClick={() => setShowForm(true)} className="rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white">Create a visitor pass</button>} /></div>}
     </section>
     <ConfirmDialog open={Boolean(cancellingPass)} title="Cancel this visitor pass?" description={cancellingPass ? `${cancellingPass.visitorName} will no longer be able to use ${cancellingPass.passCode}.` : ''} impact="Cancellation takes effect immediately and the same code cannot be reactivated." confirmLabel="Cancel Pass" busy={Boolean(cancellingPass && busy === cancellingPass.id)} onCancel={() => setCancellingPass(null)} onConfirm={() => cancel(cancellingPass.id)} />
   </div>;

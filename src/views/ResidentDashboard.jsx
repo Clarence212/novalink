@@ -103,7 +103,7 @@ export const ResidentDashboard = ({ setActiveView }) => {
         <div>
           <p className="text-sm font-bold uppercase tracking-[0.14em] text-blue-800">Resident dashboard</p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Your community at a glance</h1>
-          <p className="mt-1 text-base text-slate-600">Updates, household records, payments, and requests.</p>
+          <p className="mt-1 text-base text-slate-600">Updates, your requests, and the shared household bill.</p>
         </div>
         {currentHomeowner?.blockLot && <div className="resident-address"><span className="text-sm font-semibold uppercase tracking-wide text-slate-500">Home address</span><span className="text-base font-bold text-slate-900">{currentHomeowner.blockLot}</span></div>}
       </div>
@@ -131,14 +131,14 @@ export const ResidentDashboard = ({ setActiveView }) => {
           </div> : <EmptyMessage>There are no announcements yet. New community updates will appear here.</EmptyMessage>}
         </Section>
 
-        <Section title="Registered vehicles" subtitle={`${myVehicles.length} on your household record`} icon={CarFront} action={<LinkButton onClick={() => go('vehicles')}>Manage vehicles</LinkButton>}>
-          {myVehicles.length ? <div className="divide-y divide-slate-200">
+        <Section title="Registered vehicles" subtitle={`${myVehicles.length} registered by your account`} icon={CarFront} action={<LinkButton onClick={() => go('vehicles')}>Manage vehicles</LinkButton>}>
+          {myVehicles.length ? <div className="space-y-3">
             {myVehicles.map((vehicle) => {
               const vehicleRenewals = myRenewals.filter((renewal) => renewal.vehicleId === vehicle.id);
               const currentSticker = vehicleRenewals.find((renewal) => renewal.status === 'approved') || vehicleRenewals[0];
               const periodEnd = currentSticker?.renewalPeriod?.match(/\d{4}\s*[-–]\s*(\d{4})/)?.[1];
               const statusTone = vehicle.approvalStatus === 'approved' ? 'green' : vehicle.approvalStatus === 'rejected' ? 'red' : 'amber';
-              return <article key={vehicle.id} className="resident-vehicle-row grid grid-cols-1 gap-5 py-5 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-center sm:gap-8">
+              return <article key={vehicle.id} className="resident-vehicle-row grid grid-cols-1 gap-5 rounded-2xl px-3 py-4 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-center sm:gap-8 sm:px-4">
                 <div className="resident-sticker-detail min-w-0">
                   <p className="text-sm font-bold uppercase tracking-wide text-slate-500">Sticker expiration</p>
                   {currentSticker?.status === 'approved' ? <><p className="mt-2 text-xl font-bold text-slate-950">Valid through {periodEnd || currentSticker.renewalPeriod}</p><p className="mt-1 text-sm leading-6 text-slate-600">Sticker {currentSticker.stickerNumber || 'issued'} · {currentSticker.renewalPeriod}</p></> : <p className="mt-2 text-base leading-6 text-slate-700">{currentSticker ? `${stateLabel(currentSticker.status)} · ${currentSticker.renewalPeriod}` : 'No approved sticker on record'}</p>}
@@ -157,7 +157,7 @@ export const ResidentDashboard = ({ setActiveView }) => {
       </div>
 
       <div className="resident-dashboard-grid resident-dashboard-bottom-grid grid grid-cols-1 items-start gap-7 xl:grid-cols-2 2xl:gap-9">
-        <Section title="Dues & payment history" subtitle="Open balances and recent payment decisions" icon={ReceiptText} className="xl:flex xl:h-[620px] xl:flex-col xl:overflow-hidden" action={<LinkButton onClick={() => go('dues')}>Open dues</LinkButton>}>
+        <Section title="Dues & payment history" subtitle="Shared household bill and recent payment decisions" icon={ReceiptText} className="xl:flex xl:h-[620px] xl:flex-col xl:overflow-hidden" action={<LinkButton onClick={() => go('dues')}>Open dues</LinkButton>}>
           <div className="min-h-0 xl:flex-1 xl:overflow-y-auto xl:overscroll-contain xl:pr-3 [scrollbar-color:#94a3b8_#f1f5f9] [scrollbar-width:thin]">
           <div className="resident-balance-summary mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 px-5 py-4">
             <span><span className="block text-sm font-semibold uppercase tracking-wide text-slate-600">Balance still due</span><span className="mt-1 block text-xs text-slate-500">{outstandingDues.length ? `${outstandingDues.length} unpaid item${outstandingDues.length === 1 ? '' : 's'}` : 'No unpaid items'}</span></span>
@@ -171,8 +171,8 @@ export const ResidentDashboard = ({ setActiveView }) => {
               const balance = Number(due.balanceDue ?? due.amountDue ?? 0);
               return <div key={due.id} className="resident-due-row border-b border-slate-100 py-4 last:border-0">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div><p className="text-base font-semibold text-slate-900">{due.billingMonth}</p><p className="mt-0.5 text-sm text-slate-600">Due {dateLabel(due.dueDate)}</p></div>
-                  <div className="text-right"><p className="text-base font-bold text-slate-900">{peso(balance)}</p><Badge tone={due.displayStatus === 'partial' ? 'blue' : (Number(due.daysOverdue) > 0 ? 'red' : 'amber')}>{due.displayStatus === 'partial' ? 'Partially paid' : (Number(due.daysOverdue) > 0 ? 'Past due' : 'Unpaid')}</Badge></div>
+                  <div><p className="text-base font-semibold text-slate-900">{due.billingMonth}</p><p className="mt-0.5 text-sm text-slate-600">Due {dateLabel(due.dueDate)}</p>{Number(due.penaltyAmount) > 0 ? <p className="mt-1 text-xs font-medium text-amber-700">Includes {peso(due.penaltyAmount)} in monthly penalties</p> : due.gracePeriodActive && <p className="mt-1 text-xs text-slate-500">One-month grace period</p>}</div>
+                  <div className="text-right"><p className="text-base font-bold text-slate-900">{peso(balance)}</p><Badge tone={due.displayStatus === 'partial' ? 'blue' : (due.gracePeriodActive ? 'amber' : (Number(due.daysOverdue) > 0 ? 'red' : 'amber'))}>{due.displayStatus === 'partial' ? 'Partially paid' : (due.gracePeriodActive ? 'Grace period' : (Number(due.daysOverdue) > 0 ? 'Past due' : 'Unpaid'))}</Badge></div>
                 </div>
                 <div className="resident-payment-progress mt-4 flex items-center gap-3" role="progressbar" aria-label={`${due.billingMonth} payment progress`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={paidPercent}>
                   <div className="resident-progress-track"><div className="resident-progress-fill" style={{ width: `${paidPercent}%` }} /></div>
@@ -184,7 +184,7 @@ export const ResidentDashboard = ({ setActiveView }) => {
           <div className="resident-payment-history mt-6 border-t border-slate-200 pt-5">
             <h3 className="mb-2 text-lg font-bold text-slate-900">Payment history</h3>
             {latestPayments.length ? latestPayments.map((payment) => <div key={payment.id} className="resident-payment-row flex flex-wrap items-center justify-between gap-4 py-4">
-              <div><p className="text-base font-bold text-slate-900">{peso(payment.amountPaid)}</p><p className="text-sm text-slate-600">{dateLabel(payment.paymentDate || payment.createdAt)}{payment.paymentReference ? ` · Ref. ${payment.paymentReference}` : ''}</p></div>
+              <div><p className="text-base font-bold text-slate-900">{peso(payment.amountPaid)}</p><p className="text-sm text-slate-600">{dateLabel(payment.paymentDate || payment.createdAt)}{payment.paymentReference ? ` · Ref. ${payment.paymentReference}` : ''}</p><p className="mt-1 text-xs text-slate-500">Submitted by {payment.submitterName || 'Household account'}</p></div>
               <Badge tone={paymentTone(payment.validationStatus)}>{stateLabel(payment.validationStatus || 'pending')}</Badge>
             </div>) : <p className="py-3 text-base text-slate-600">No payment history yet.</p>}
           </div>

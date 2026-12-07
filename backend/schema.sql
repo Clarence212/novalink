@@ -16,8 +16,13 @@ CREATE TABLE IF NOT EXISTS users (
   user_id CHAR(36) PRIMARY KEY,
   role_id TINYINT UNSIGNED NOT NULL,
   full_name VARCHAR(120) NOT NULL,
+  profile_image_path VARCHAR(255) NULL,
   email VARCHAR(190) NOT NULL UNIQUE,
   requested_address VARCHAR(190) NULL,
+  residency_type ENUM('homeowner', 'renter') NOT NULL DEFAULT 'homeowner',
+  requested_owner_name VARCHAR(120) NULL,
+  requested_owner_email VARCHAR(190) NULL,
+  requested_dues_payer ENUM('homeowner', 'renter') NOT NULL DEFAULT 'homeowner',
   password_hash VARCHAR(255) NOT NULL,
   account_status ENUM('pending', 'active', 'rejected', 'inactive', 'archived') NOT NULL DEFAULT 'pending',
   email_verified TINYINT(1) NOT NULL DEFAULT 0,
@@ -40,10 +45,11 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE TABLE IF NOT EXISTS email_verification_tokens (
   token_id CHAR(36) PRIMARY KEY,
+  user_id CHAR(36) NULL,
   email VARCHAR(190) NOT NULL,
   full_name VARCHAR(120) NULL,
   contact_number VARCHAR(30) NULL,
-  purpose ENUM('registration', 'password_reset', 'guest') NOT NULL,
+  purpose ENUM('registration', 'password_reset', 'guest', 'email_change', 'email_change_current', 'email_change_new') NOT NULL,
   code_hash VARCHAR(255) NOT NULL,
   action_token_hash VARCHAR(255) NULL,
   attempt_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
@@ -52,6 +58,7 @@ CREATE TABLE IF NOT EXISTS email_verification_tokens (
   consumed_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_email_tokens_lookup (email, purpose, created_at),
+  INDEX idx_email_tokens_user_purpose (user_id, purpose, created_at),
   INDEX idx_email_tokens_expiry (expires_at)
 ) ENGINE=InnoDB;
 
@@ -74,6 +81,7 @@ CREATE TABLE IF NOT EXISTS homeowners (
   street VARCHAR(120) NOT NULL,
   contact_number VARCHAR(30) NOT NULL,
   email VARCHAR(190) NOT NULL,
+  monthly_dues_payer ENUM('homeowner', 'renter') NOT NULL DEFAULT 'homeowner',
   record_status ENUM('active', 'archived') NOT NULL DEFAULT 'active',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -386,6 +394,18 @@ CREATE TABLE IF NOT EXISTS concerns (
   INDEX idx_concerns_status (status)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS concern_messages (
+  message_id CHAR(36) PRIMARY KEY,
+  concern_id CHAR(36) NOT NULL,
+  sender_user_id CHAR(36) NULL,
+  sender_role ENUM('resident', 'admin') NOT NULL,
+  message_text TEXT NOT NULL,
+  sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_concern_messages_concern FOREIGN KEY (concern_id) REFERENCES concerns(concern_id) ON DELETE CASCADE,
+  CONSTRAINT fk_concern_messages_sender FOREIGN KEY (sender_user_id) REFERENCES users(user_id) ON DELETE SET NULL,
+  INDEX idx_concern_messages_thread (concern_id, sent_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS announcements (
   announcement_id CHAR(36) PRIMARY KEY,
   posted_by_user_id CHAR(36) NULL,
@@ -523,4 +543,20 @@ ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
 
 INSERT INTO schema_migrations (migration_id)
 VALUES ('013_facility_operating_hours')
+ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
+
+INSERT INTO schema_migrations (migration_id)
+VALUES ('014_facility_reservation_buffer')
+ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
+
+INSERT INTO schema_migrations (migration_id)
+VALUES ('015_concern_ticket_chat')
+ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
+
+INSERT INTO schema_migrations (migration_id)
+VALUES ('016_resident_profile_settings')
+ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
+
+INSERT INTO schema_migrations (migration_id)
+VALUES ('017_two_step_email_change')
 ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);

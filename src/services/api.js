@@ -93,6 +93,47 @@ export async function apiChangePassword(currentPassword, newPassword) {
   return result;
 }
 
+export async function apiPrepareProfileSettings() {
+  return request('profile.php', { method: 'POST', body: { action: 'prepare' } });
+}
+
+export async function apiUpdateProfileName(fullName) {
+  return request('profile.php', { method: 'POST', body: { action: 'update-name', fullName } });
+}
+
+export async function apiUpdateResidentHousehold(payload) {
+  return request('profile.php', { method: 'POST', body: { action: 'update-household-details', ...payload } });
+}
+
+export async function apiRequestEmailChange(currentPassword) {
+  return request('profile.php', { method: 'POST', body: { action: 'request-email-change', currentPassword } });
+}
+
+export async function apiVerifyCurrentEmail(code) {
+  return request('profile.php', { method: 'POST', body: { action: 'verify-current-email', code } });
+}
+
+export async function apiRequestNewEmailChange(email) {
+  return request('profile.php', { method: 'POST', body: { action: 'request-new-email-change', email } });
+}
+
+export async function apiVerifyEmailChange(email, code) {
+  const result = await request('profile.php', { method: 'POST', body: { action: 'verify-email-change', email, code } });
+  if (result.csrfToken) setCsrfToken(result.csrfToken);
+  return result;
+}
+
+export async function apiUploadProfilePicture(image) {
+  const data = new FormData();
+  data.append('action', 'upload-photo');
+  data.append('image', image);
+  return request('profile.php', { method: 'POST', formData: data });
+}
+
+export async function apiRemoveProfilePicture() {
+  return request('profile.php', { method: 'POST', body: { action: 'remove-photo' } });
+}
+
 export async function apiSendOtp(email, name = 'User', type = 'registration', contactNumber = '') {
   return request('send_otp.php', {
     method: 'POST',

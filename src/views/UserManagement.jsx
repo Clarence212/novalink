@@ -128,6 +128,11 @@ export const UserManagement = () => {
   const [filterStatus, setFilterStatus] = useState('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [approvingUser, setApprovingUser] = useState(null);
+  const [approvalHomeownerId, setApprovalHomeownerId] = useState('');
+  const [newHouseholdBlockLot, setNewHouseholdBlockLot] = useState('');
+  const [newHouseholdStreet, setNewHouseholdStreet] = useState('');
+  const [newHouseholdContactNumber, setNewHouseholdContactNumber] = useState('');
   const [historyUser, setHistoryUser] = useState(null);
   const [busyAction, setBusyAction] = useState('');
   const [roleChangeConfirmed, setRoleChangeConfirmed] = useState(false);
@@ -150,6 +155,39 @@ export const UserManagement = () => {
     } finally {
       setBusyAction('');
     }
+  };
+
+  const openResidentApproval = (user, suggestedHomeowner = null) => {
+    setApprovingUser(user);
+    const suggestedAvailable = suggestedHomeowner && Number(suggestedHomeowner.linkedUserCount || 0) < 2;
+    const requestedAddress = String(user.requestedAddress || '').trim();
+    const addressSeparator = requestedAddress.lastIndexOf(',');
+    const addressParts = addressSeparator < 0
+      ? [requestedAddress, '']
+      : [requestedAddress.slice(0, addressSeparator).trim(), requestedAddress.slice(addressSeparator + 1).trim()];
+    setApprovalHomeownerId(suggestedAvailable
+      ? suggestedHomeowner.id
+      : !suggestedHomeowner && user.residencyType !== 'renter' ? '__create__' : '');
+    setNewHouseholdBlockLot(addressParts.shift() || '');
+    setNewHouseholdStreet(addressParts.join(', '));
+    setNewHouseholdContactNumber('');
+  };
+
+  const approveResidentRegistration = async (event) => {
+    event.preventDefault();
+    if (!approvingUser || !approvalHomeownerId) return;
+    const createNewHousehold = approvalHomeownerId === '__create__';
+    const newHousehold = createNewHousehold ? {
+      newHouseholdBlockLot: newHouseholdBlockLot.trim(),
+      newHouseholdStreet: newHouseholdStreet.trim(),
+      newHouseholdContactNumber: newHouseholdContactNumber.trim(),
+    } : null;
+    const result = await withBusy(`approve-${approvingUser.id}`, () => approveUser(
+      approvingUser.id,
+      createNewHousehold ? '' : approvalHomeownerId,
+      newHousehold,
+    ));
+    if (result?.success) setApprovingUser(null);
   };
 
   const handleCreateSubmit = async (event) => {
@@ -230,6 +268,14 @@ export const UserManagement = () => {
     && (editData.homeownerId || '') !== (editingUser.homeownerId || ''),
   );
   const accessChanged = roleChanged || homeownerChanged;
+  const creatingNewHousehold = approvalHomeownerId === '__create__';
+  const approvalDetailsReady = !creatingNewHousehold || Boolean(
+    newHouseholdBlockLot.trim() && newHouseholdStreet.trim()
+  );
+  const canApproveResidentRegistration = Boolean(approvalHomeownerId && approvalDetailsReady);
+  const approvalHasHouseholdMatch = approvingUser
+    ? possibleHouseholdMatches(approvingUser, safeHomeowners).length > 0
+    : false;
 
   return (
     <div className="user-management-page w-full max-w-none p-5 sm:p-6 xl:px-8 space-y-6">
@@ -282,13 +328,15 @@ export const UserManagement = () => {
               return (
                 <tr key={user.id} className="hover:bg-slate-700/30 transition align-top">
                   <td data-label="Account" className="px-5 py-4"><p className="font-medium text-slate-200">{user.fullName}</p><p className="text-slate-500 mt-1">{user.email}</p><div className="flex gap-1.5 mt-2">{roleBadge(user.role)}{statusBadge(user.status)}</div></td>
-                  <td data-label="Access" className="px-5 py-4 text-slate-400 space-y-1.5"><p>{user.homeownerId ? 'Linked household' : user.role === 'resident' ? 'No household linked' : 'Personnel account'}</p>{user.requestedAddress && <p className="text-slate-500">Entered: {user.requestedAddress}</p>}{suggestedHousehold && !user.homeownerId && <div className="mt-2 max-w-xs border-l-2 border-amber-400 bg-amber-950/30 px-2.5 py-2 text-[10px] leading-4 text-amber-200"><p className="font-bold">Possible household match</p><p>{suggestedHousehold.ownerName} — {homeownerAddress(suggestedHousehold)}</p>{suggestedHousehold.linkedUserCount > 0 && <p className="mt-1 text-amber-300">Already shared by {suggestedHousehold.linkedUserCount} account{suggestedHousehold.linkedUserCount === 1 ? '' : 's'}.</p>}</div>}<p>Approved: {formatDateTime(user.approvedAt)}</p>{user.approvedByName && <p className="text-slate-500">By {user.approvedByName}</p>}</td>
+                  <td data-label="Access" className="px-5 py-4 text-slate-400 space-y-1.5"><p>{user.homeownerId ? 'Linked household' : user.role === 'resident' ? 'No household linked' : 'Personnel account'}</p>{user.requestedAddress && <><p className="text-slate-500">Entered: {user.requestedAddress}</p><p>Applying as: <strong className="capitalize text-slate-300">{user.residencyType || 'homeowner'}</strong></p>{user.residencyType === 'renter' && <p>Homeowner: {user.requestedOwnerName} · {user.requestedOwnerEmail}</p>}</>}{suggestedHousehold && !user.homeownerId && <div className="mt-2 max-w-xs border-l-2 border-amber-400 bg-amber-950/30 px-2.5 py-2 text-[10px] leading-4 text-amber-200"><p className="font-bold">Possible household match</p><p>{suggestedHousehold.ownerName} — {homeownerAddress(suggestedHousehold)}</p>{suggestedHousehold.linkedUserCount > 0 && <p className="mt-1 text-amber-300">Already shared by {suggestedHousehold.linkedUserCount} account{suggestedHousehold.linkedUserCount === 1 ? '' : 's'}.</p>}</div>}<p>Approved: {formatDateTime(user.approvedAt)}</p>{user.approvedByName && <p className="text-slate-500">By {user.approvedByName}</p>}</td>
                   <td data-label="Security" className="px-5 py-4 space-y-1.5"><p className={user.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>{user.emailVerified ? 'Email verified' : 'Email verification required'}</p>{locked ? <p className="text-red-400">Locked until {formatDateTime(user.lockedUntil)}</p> : <p className="text-slate-500">Failed attempts: {user.failedLoginAttempts || 0}</p>}{user.forcePasswordChange && <p className="text-amber-400">Password change required</p>}</td>
                   <td data-label="Recent activity" className="px-5 py-4 text-slate-400 space-y-1.5"><p>Last login: {formatDateTime(user.lastLoginAt)}</p><p>Created: {formatDateTime(user.createdAt)}</p></td>
                   <td data-label="Actions" className="px-5 py-4">
                     <div className="account-actions flex flex-wrap items-center gap-3" aria-label={`Available actions for ${user.fullName}`}>
-                      {user.status === 'pending' && <><ActionButton title="Approve this account" disabled={rowBusy} onClick={() => withBusy(`approve-${user.id}`, () => approveUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Approve account</ActionButton><ActionButton title="Reject this account and record a reason" disabled={rowBusy} onClick={() => requestConfirmation({ key: `reject-${user.id}`, title: `Reject ${user.fullName}?`, description: 'This account will not be able to sign in or complete registration.', impact: 'The decision is reversible by reactivating the account, and the reason is recorded in its audit history.', confirmLabel: 'Reject account', requireReason: true, operation: (reason) => rejectUser(user.id, reason) })} className="bg-red-600/70 hover:bg-red-600"><XCircle className="w-3 h-3" /> Reject account</ActionButton></>}
-                      {user.status !== 'archived' && user.role === 'resident' && <ActionButton title="Review or update the resident's linked household record" disabled={rowBusy} onClick={() => handleEditOpen(user, suggestedHousehold?.id || '')} className="bg-indigo-600 hover:bg-indigo-700"><Edit2 className="w-3 h-3" /> {user.homeownerId ? 'Change household' : user.requestedAddress ? 'Review address' : suggestedHousehold ? 'Review match' : 'Link household'}</ActionButton>}
+                      {user.status === 'pending' && user.role === 'resident' && <ActionButton title="Review email, address, and household details, then approve in one action" disabled={rowBusy || !user.emailVerified} onClick={() => openResidentApproval(user, suggestedHousehold)} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Review & approve</ActionButton>}
+                      {user.status === 'pending' && user.role !== 'resident' && <ActionButton title="Approve this account" disabled={rowBusy} onClick={() => withBusy(`approve-${user.id}`, () => approveUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Approve account</ActionButton>}
+                      {user.status === 'pending' && <ActionButton title="Reject this account and record a reason" disabled={rowBusy} onClick={() => requestConfirmation({ key: `reject-${user.id}`, title: `Reject ${user.fullName}?`, description: 'This account will not be able to sign in or complete registration.', impact: 'The decision is reversible by reactivating the account, and the reason is recorded in its audit history.', confirmLabel: 'Reject account', requireReason: true, operation: (reason) => rejectUser(user.id, reason) })} className="bg-red-600/70 hover:bg-red-600"><XCircle className="w-3 h-3" /> Reject account</ActionButton>}
+                      {user.status !== 'archived' && user.role === 'resident' && !(user.status === 'pending' && user.requestedAddress) && <ActionButton title="Review or update the resident's linked household record" disabled={rowBusy} onClick={() => handleEditOpen(user, suggestedHousehold?.id || '')} className="bg-indigo-600 hover:bg-indigo-700"><Edit2 className="w-3 h-3" /> {user.homeownerId ? 'Change household' : suggestedHousehold ? 'Review match' : 'Link household'}</ActionButton>}
                       {user.status !== 'archived' && <ActionButton title="Change account details or role" disabled={rowBusy} onClick={() => handleEditOpen(user)} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> Edit account</ActionButton>}
                       {(user.status === 'inactive' || user.status === 'rejected') && <ActionButton title="Allow this account to sign in again" disabled={rowBusy} onClick={() => withBusy(`reactivate-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><UserCheck className="w-3 h-3" /> Reactivate account</ActionButton>}
                       {user.status === 'archived' && !user.anonymizedAt && <ActionButton title="Restore this archived account" disabled={rowBusy} onClick={() => withBusy(`restore-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><RotateCcw className="w-3 h-3" /> Restore account</ActionButton>}
@@ -323,6 +371,49 @@ export const UserManagement = () => {
         </div>
       )}
 
+      {approvingUser && (
+        <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-slate-950/80 p-3 backdrop-blur-sm sm:items-center sm:p-5">
+          <section className="my-auto max-h-[90dvh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 text-slate-900 shadow-2xl sm:p-6 lg:p-8" role="dialog" aria-modal="true" aria-labelledby="resident-approval-title">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0"><h2 id="resident-approval-title" className="text-xl font-extrabold sm:text-2xl">Review resident registration</h2><p className="mt-1 max-w-2xl text-sm text-slate-600">Review the verified email and address, connect the household, then approve the account.</p></div>
+              <button type="button" onClick={() => setApprovingUser(null)} className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="Close review"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-slate-100 p-4 sm:grid-cols-2 sm:p-5">
+              <div className="min-w-0"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Applicant</span><strong className="mt-1 block break-words text-slate-900">{approvingUser.fullName}</strong></div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide text-slate-600">Verified email</span>{approvingUser.emailVerified && <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">Verified</span>}</div>
+                <strong className="mt-1 block break-all text-slate-900">{approvingUser.email}</strong>
+              </div>
+              <div className="min-w-0"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Residency type</span><strong className="mt-1 block capitalize text-slate-900">{approvingUser.residencyType || 'Homeowner'}</strong></div>
+              <div className="min-w-0"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Address entered</span><strong className="mt-1 block break-words text-slate-900">{approvingUser.requestedAddress || 'No address provided'}</strong></div>
+              {approvingUser.residencyType === 'renter' && <div className="min-w-0 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Homeowner supplied by renter</span><strong className="mt-1 block break-words text-slate-900">{approvingUser.requestedOwnerName} · {approvingUser.requestedOwnerEmail}</strong></div>}
+            </div>
+            <form onSubmit={approveResidentRegistration} className="space-y-5">
+              <label className="block text-sm font-bold text-slate-800">Confirm household record
+                <select required value={approvalHomeownerId} onChange={(event) => setApprovalHomeownerId(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none">
+                  <option value="">Choose the matching homeowner record</option>
+                  {approvingUser.residencyType !== 'renter' && <option value="__create__">Create a new homeowner record (first household account)</option>}
+                  {safeHomeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id} disabled={Number(homeowner.linkedUserCount || 0) >= 2}>{homeowner.ownerName} — {homeownerAddress(homeowner)} · {homeowner.linkedUserCount || 0}/2 accounts · {homeowner.email}</option>)}
+                </select>
+                {approvingUser.residencyType === 'renter' && !approvalHasHouseholdMatch && <span className="mt-2 block text-sm font-normal leading-5 text-amber-800">No matching homeowner record was found. Add the homeowner’s master record under Homeowners’ Records first, then return here to approve the renter.</span>}
+                {approvingUser.residencyType !== 'renter' && !approvalHasHouseholdMatch && <span className="mt-2 block text-sm font-normal leading-5 text-slate-600">No matching household record was found. For the first account at this address, choose “Create a new homeowner record.” The household and approval will be saved together.</span>}
+              </label>
+              {approvalHomeownerId === '__create__' && <div className="grid gap-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 sm:grid-cols-2">
+                <div className="sm:col-span-2"><h3 className="text-sm font-bold text-slate-900">New homeowner record</h3><p className="mt-1 text-xs leading-5 text-slate-600">The applicant’s name, verified email, and entered address will be used. Confirm the address details. A contact number can be added later in Settings.</p></div>
+                <label className="block text-sm font-semibold text-slate-800">Block & lot<input required maxLength={100} value={newHouseholdBlockLot} onChange={(event) => setNewHouseholdBlockLot(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
+                <label className="block text-sm font-semibold text-slate-800">Street<input required maxLength={120} value={newHouseholdStreet} onChange={(event) => setNewHouseholdStreet(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
+                <label className="block text-sm font-semibold text-slate-800 sm:col-span-2">Homeowner contact number <span className="font-normal text-slate-500">(optional)</span><input type="tel" maxLength={30} value={newHouseholdContactNumber} onChange={(event) => setNewHouseholdContactNumber(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
+              </div>}
+              {approvingUser.residencyType === 'renter' && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-900">Select the household whose homeowner name and email match the renter’s details. If it is not listed, add the homeowner’s master record under Homeowners’ Records first; the renter will then be linked during this approval.</p>}
+              <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
+                <button type="button" onClick={() => setApprovingUser(null)} disabled={busyAction === `approve-${approvingUser.id}`} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Cancel</button>
+                <button type="submit" disabled={!canApproveResidentRegistration || busyAction === `approve-${approvingUser.id}`} className={`min-h-12 w-full rounded-xl px-5 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed sm:w-auto ${canApproveResidentRegistration ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'border border-slate-300 bg-slate-200 text-slate-600'}`}>{busyAction === `approve-${approvingUser.id}` ? 'Approving…' : approvalHomeownerId === '__create__' ? 'Create household & approve' : 'Approve & link household'}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="edit-account-dialog relative max-h-[90vh] w-full max-w-5xl space-y-6 overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
@@ -334,7 +425,7 @@ export const UserManagement = () => {
                   <label className="block text-sm font-semibold text-slate-300">Role<select value={editData.role} onChange={(event) => { setEditData({ ...editData, role: event.target.value, homeownerId: event.target.value === 'resident' ? editData.homeownerId : '' }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="admin">NHAI Administrator</option><option value="security">Security Personnel</option><option value="resident">Resident Homeowner</option></select></label>
                   <label className="block text-sm font-semibold text-slate-300">Full Name<input type="text" required value={editData.fullName} onChange={(event) => setEditData({ ...editData, fullName: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none" /></label>
                   <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Email Address<input type="email" required value={editData.email} onChange={(event) => setEditData({ ...editData, email: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none" /></label>
-                  {editData.role === 'resident' && <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Household Master Record <span className="font-normal text-slate-500">(optional)</span><select value={editData.homeownerId} onChange={(event) => { setEditData({ ...editData, homeownerId: event.target.value }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="">No linked household</option>{homeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id}>{homeowner.ownerName} — {homeownerAddress(homeowner)} ({homeowner.linkedUserCount || 0} linked)</option>)}</select><span className="mt-1.5 block text-xs font-normal leading-5 text-slate-500">Linking is optional. Multiple accounts can share this household record.</span></label>}
+                  {editData.role === 'resident' && !(editingUser.status === 'pending' && editingUser.requestedAddress) && <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Household Master Record <span className="font-normal text-slate-500">(optional)</span><select value={editData.homeownerId} onChange={(event) => { setEditData({ ...editData, homeownerId: event.target.value }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="">No linked household</option>{homeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id}>{homeowner.ownerName} — {homeownerAddress(homeowner)} ({homeowner.linkedUserCount || 0} linked)</option>)}</select><span className="mt-1.5 block text-xs font-normal leading-5 text-slate-500">Linking is optional. Multiple accounts can share this household record.</span></label>}
                   {accessChanged && <label className="flex gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 sm:col-span-2"><input type="checkbox" checked={roleChangeConfirmed} onChange={(event) => setRoleChangeConfirmed(event.target.checked)} className="mt-1" /><span>I confirm this access change. {roleChanged && <>The role will change from <strong>{editingUser.role}</strong> to <strong>{editData.role}</strong>. </>}{homeownerChanged && <>The linked homeowner record will change. </>}Permissions and resident data access may change immediately.</span></label>}
                 </div>
                 {editingUser.id !== currentUser?.id && !['rejected', 'archived'].includes(editingUser.status) && <div className="flex flex-col gap-3 lg:pl-3">

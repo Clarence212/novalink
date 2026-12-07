@@ -12,10 +12,10 @@ require_once __DIR__ . '/../config/database.php';
 $requirements = [
     'schema_migrations' => ['migration_id', 'applied_at'],
     'roles' => ['role_id', 'role_name'],
-    'users' => ['user_id', 'role_id', 'full_name', 'email', 'requested_address', 'password_hash', 'account_status', 'email_verified', 'email_verified_at', 'approved_by_user_id', 'approved_at', 'force_password_change', 'failed_login_attempts', 'locked_until', 'last_login_at', 'archived_at', 'anonymized_at', 'created_at', 'updated_at'],
-    'email_verification_tokens' => ['token_id', 'email', 'full_name', 'contact_number', 'purpose', 'code_hash', 'action_token_hash', 'attempt_count', 'expires_at', 'verified_at', 'consumed_at', 'created_at'],
+    'users' => ['user_id', 'role_id', 'full_name', 'profile_image_path', 'email', 'requested_address', 'residency_type', 'requested_owner_name', 'requested_owner_email', 'requested_dues_payer', 'password_hash', 'account_status', 'email_verified', 'email_verified_at', 'approved_by_user_id', 'approved_at', 'force_password_change', 'failed_login_attempts', 'locked_until', 'last_login_at', 'archived_at', 'anonymized_at', 'created_at', 'updated_at'],
+    'email_verification_tokens' => ['token_id', 'user_id', 'email', 'full_name', 'contact_number', 'purpose', 'code_hash', 'action_token_hash', 'attempt_count', 'expires_at', 'verified_at', 'consumed_at', 'created_at'],
     'password_reset_tokens' => ['reset_id', 'user_id', 'token_hash', 'expires_at', 'used_at', 'created_at'],
-    'homeowners' => ['homeowner_id', 'user_id', 'owner_name', 'block_lot', 'street', 'contact_number', 'email', 'record_status', 'created_at', 'updated_at'],
+    'homeowners' => ['homeowner_id', 'user_id', 'owner_name', 'block_lot', 'street', 'contact_number', 'email', 'monthly_dues_payer', 'record_status', 'created_at', 'updated_at'],
     'homeowner_user_links' => ['homeowner_id', 'user_id', 'linked_by_user_id', 'linked_at'],
     'household_occupants' => ['occupant_id', 'homeowner_id', 'full_name', 'relationship', 'created_at'],
     'homeowner_supporting_files' => ['file_id', 'homeowner_id', 'original_name', 'stored_name', 'mime_type', 'file_size', 'uploaded_by_user_id', 'uploaded_at'],
@@ -31,6 +31,7 @@ $requirements = [
     'access_restrictions' => ['restriction_id', 'homeowner_id', 'reason', 'restriction_status', 'restricted_at', 'lifted_at', 'created_by_user_id'],
     'visitor_logs' => ['visitor_log_id', 'visitor_name', 'contact_number', 'purpose', 'destination_address', 'vehicle_plate', 'identity_document_type', 'identity_document_number', 'identity_address', 'entry_time', 'exit_time', 'recorded_by_user_id', 'updated_by_user_id'],
     'concerns' => ['concern_id', 'homeowner_id', 'submitted_by_user_id', 'responded_by_user_id', 'concern_type', 'subject', 'description', 'status', 'admin_response', 'submitted_at', 'responded_at', 'updated_at'],
+    'concern_messages' => ['message_id', 'concern_id', 'sender_user_id', 'sender_role', 'message_text', 'sent_at'],
     'announcements' => ['announcement_id', 'posted_by_user_id', 'title', 'content', 'priority', 'status', 'published_at', 'created_at', 'updated_at'],
     'notifications' => ['notification_id', 'recipient_user_id', 'recipient_email', 'recipient_name', 'notification_type', 'notification_category', 'subject', 'message_text', 'delivery_status', 'in_app_visible', 'read_at', 'retry_count', 'last_attempt_at', 'provider_message_id', 'failure_reason', 'sent_at', 'created_at'],
     'notification_preferences' => ['user_id', 'notification_category', 'email_enabled', 'in_app_enabled', 'updated_at'],
@@ -131,6 +132,22 @@ try {
         $migration->execute(['014_facility_reservation_buffer']);
         if ((int) $migration->fetchColumn() !== 1) {
             $errors[] = 'missing schema migration 014_facility_reservation_buffer';
+        }
+        $migration->execute(['015_concern_ticket_chat']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 015_concern_ticket_chat';
+        }
+        $migration->execute(['016_resident_profile_settings']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 016_resident_profile_settings';
+        }
+        $migration->execute(['017_two_step_email_change']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 017_two_step_email_change';
+        }
+        $migration->execute(['018_resident_registration_households']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 018_resident_registration_households';
         }
     }
 
