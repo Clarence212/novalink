@@ -9,8 +9,8 @@ export const SiteFooter = () => {
   };
 
   return (
-    <footer className="site-footer bg-slate-950 text-slate-400">
-      <div className="mx-auto grid w-full max-w-6xl gap-8 px-6 py-8 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.55fr)] sm:px-8 lg:px-12">
+    <footer className="site-footer relative bg-slate-950 text-slate-400">
+      <div className="mx-auto grid w-full max-w-6xl gap-8 px-6 pb-12 pt-8 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.55fr)] sm:px-8 lg:px-12">
         <div>
           <div className="flex items-center gap-3">
             <img src="/NHAI_Insignia.png" alt="" className="h-10 w-10 rounded-full bg-white object-contain p-0.5" aria-hidden="true" />
@@ -31,6 +31,7 @@ export const SiteFooter = () => {
           </div>
         </nav>
       </div>
+      <span className="pointer-events-none absolute bottom-2 right-4 select-none text-[10px] font-medium tracking-wider text-white/20 sm:right-6" aria-label="Site version 1.1402">v1.1402</span>
     </footer>
   );
 };
