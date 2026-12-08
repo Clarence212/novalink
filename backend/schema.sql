@@ -183,6 +183,7 @@ CREATE TABLE IF NOT EXISTS facilities (
   rate_label VARCHAR(100) NOT NULL,
   open_time TIME NOT NULL DEFAULT '08:00:00',
   close_time TIME NOT NULL DEFAULT '21:00:00',
+  reservation_buffer_minutes SMALLINT UNSIGNED NOT NULL DEFAULT 60,
   image_path VARCHAR(255) NULL,
   image_position_y TINYINT UNSIGNED NOT NULL DEFAULT 50,
   guest_bookable TINYINT(1) NOT NULL DEFAULT 1,
@@ -559,4 +560,8 @@ ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
 
 INSERT INTO schema_migrations (migration_id)
 VALUES ('017_two_step_email_change')
+ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);
+
+INSERT INTO schema_migrations (migration_id)
+VALUES ('018_resident_registration_households')
 ON DUPLICATE KEY UPDATE migration_id = VALUES(migration_id);

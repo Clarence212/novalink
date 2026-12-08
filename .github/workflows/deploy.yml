@@ -79,6 +79,25 @@ jobs:
           set -euo pipefail
           app_root=/var/www/html/novalink
           archive=/tmp/novalink-release.tgz
+          sudo -n bash -s -- "$app_root" <<'PREFLIGHT'
+          set -euo pipefail
+          app_root="$1"
+          config_file=/etc/novalink/backup.env
+          if [[ ! -r "$config_file" ]]; then
+            echo "Missing $config_file; configure the documented MySQL login path and backup settings before deploying." >&2
+            exit 1
+          fi
+          set -a
+          source "$config_file"
+          set +a
+          : "${MYSQL_LOGIN_PATH:?MYSQL_LOGIN_PATH is required in /etc/novalink/backup.env}"
+          : "${DB_NAME:?DB_NAME is required in /etc/novalink/backup.env}"
+          app_db="$(php -r 'require $argv[1]; echo requireDbConnection()->query("SELECT DATABASE()")->fetchColumn();' "$app_root/backend/config/database.php")"
+          if [[ "$DB_NAME" != "$app_db" ]]; then
+            echo "Migration DB_NAME ($DB_NAME) does not match the application database ($app_db); refusing to deploy." >&2
+            exit 1
+          fi
+          PREFLIGHT
           tar -xzf "$archive" -C "$app_root"
           rm -f "$archive"
           sudo -n bash -s -- "$app_root" <<'MIGRATE'
