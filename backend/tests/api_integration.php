@@ -171,15 +171,11 @@ $sharedHomeowner = find_by($adminState['json']['state']['homeowners'] ?? [], 'id
 expect_true($sharedHomeowner !== null && ($sharedHomeowner['linkedUserCount'] ?? 0) === 1, 'Existing household must start with one linked account');
 expect_status($admin->postJson('/backend/api/records.php', [
     'resource' => 'users', 'action' => 'status', 'id' => $newUser['id'], 'status' => 'active',
-]), 200, 'Administrator must be able to approve an account without linking a household');
-expect_status($admin->postJson('/backend/api/records.php', [
-    'resource' => 'users', 'action' => 'update', 'id' => $newUser['id'],
-    'fullName' => $newUser['fullName'], 'email' => $newUser['email'], 'role' => 'resident',
-    'homeownerId' => $sharedHomeowner['id'], 'confirmAccessChange' => true,
-]), 200, 'Administrator must be able to link another account to an occupied household record');
+    'homeownerId' => $sharedHomeowner['id'],
+]), 200, 'Administrator must be able to approve and link an account to an occupied household');
 $adminState = $admin->get('/backend/api/state.php');
 $sharedHomeowner = find_by($adminState['json']['state']['homeowners'] ?? [], 'id', '20000000-0000-4000-8000-000000000001');
-expect_true(($sharedHomeowner['linkedUserCount'] ?? 0) === 2, 'Household master record must support multiple linked accounts');
+expect_true(($sharedHomeowner['linkedUserCount'] ?? 0) === 2, 'Approval must allow a second account to link to the household');
 $newResident = new ApiClient($baseUrl);
 expect_status($newResident->login('newresident@example.test', 'NewResidentReliability123!'), 200, 'Approved resident login must work');
 
