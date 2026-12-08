@@ -93,6 +93,47 @@ export async function apiChangePassword(currentPassword, newPassword) {
   return result;
 }
 
+export async function apiPrepareProfileSettings() {
+  return request('profile.php', { method: 'POST', body: { action: 'prepare' } });
+}
+
+export async function apiUpdateProfileName(fullName) {
+  return request('profile.php', { method: 'POST', body: { action: 'update-name', fullName } });
+}
+
+export async function apiUpdateResidentHousehold(payload) {
+  return request('profile.php', { method: 'POST', body: { action: 'update-household-details', ...payload } });
+}
+
+export async function apiRequestEmailChange(currentPassword) {
+  return request('profile.php', { method: 'POST', body: { action: 'request-email-change', currentPassword } });
+}
+
+export async function apiVerifyCurrentEmail(code) {
+  return request('profile.php', { method: 'POST', body: { action: 'verify-current-email', code } });
+}
+
+export async function apiRequestNewEmailChange(email) {
+  return request('profile.php', { method: 'POST', body: { action: 'request-new-email-change', email } });
+}
+
+export async function apiVerifyEmailChange(email, code) {
+  const result = await request('profile.php', { method: 'POST', body: { action: 'verify-email-change', email, code } });
+  if (result.csrfToken) setCsrfToken(result.csrfToken);
+  return result;
+}
+
+export async function apiUploadProfilePicture(image) {
+  const data = new FormData();
+  data.append('action', 'upload-photo');
+  data.append('image', image);
+  return request('profile.php', { method: 'POST', formData: data });
+}
+
+export async function apiRemoveProfilePicture() {
+  return request('profile.php', { method: 'POST', body: { action: 'remove-photo' } });
+}
+
 export async function apiSendOtp(email, name = 'User', type = 'registration', contactNumber = '') {
   return request('send_otp.php', {
     method: 'POST',
@@ -114,9 +155,61 @@ export async function apiFetchState() {
   return result.state;
 }
 
-export async function apiFetchPublicFacilities() {
+export async function apiFetchPublicState() {
   const result = await request('state.php?scope=public');
-  return result.facilities || [];
+  return result;
+}
+
+export async function apiFetchFacilityAvailability(month) {
+  const result = await request(`state.php?scope=availability&month=${encodeURIComponent(month)}`);
+  return result.availability || {};
+}
+
+export async function apiUploadReservation(payload) {
+  const data = new FormData();
+  data.append('resource', 'reservations');
+  data.append('action', 'create');
+  Object.entries(payload).forEach(([key, value]) => {
+    if (key === 'proofFile') data.append('proof', value);
+    else if (value !== undefined && value !== null) data.append(key, String(value));
+  });
+  return request('records.php', { method: 'POST', formData: data });
+}
+
+export async function apiUploadReservationRefund(payload) {
+  const data = new FormData();
+  data.append('resource', 'reservations');
+  data.append('action', 'status');
+  data.append('id', payload.id);
+  data.append('status', 'rejected');
+  data.append('reason', payload.reason);
+  data.append('reasonDetails', payload.reasonDetails || '');
+  data.append('refundReference', payload.refundReference);
+  data.append('refundConfirmed', 'true');
+  data.append('refundProof', payload.refundProof);
+  return request('records.php', { method: 'POST', formData: data });
+}
+
+export async function apiUploadFacility(payload) {
+  const data = new FormData();
+  data.append('resource', 'facilities');
+  data.append('action', 'save');
+  Object.entries(payload).forEach(([key, value]) => {
+    if (key === 'imageFile') {
+      if (value) data.append('image', value);
+    } else if (key !== 'imagePreview' && value !== undefined && value !== null) {
+      data.append(key, String(value));
+    }
+  });
+  return request('records.php', { method: 'POST', formData: data });
+}
+
+export async function apiUploadLoginSlide(image) {
+  const data = new FormData();
+  data.append('resource', 'login-slides');
+  data.append('action', 'add');
+  data.append('image', image);
+  return request('records.php', { method: 'POST', formData: data });
 }
 
 export async function apiAction(resource, action, payload = {}) {
@@ -137,13 +230,14 @@ export async function apiUploadPayment({ amount, reference, proof, paymentId = n
   return request('records.php', { method: 'POST', formData: data });
 }
 
-export async function apiUploadPaymentQr({ provider, accountName, accountNumber, image }) {
+export async function apiUploadPaymentQr({ provider, accountName, accountNumber, image, reservationDepositAmount }) {
   const data = new FormData();
   data.append('resource', 'payment-qr');
   data.append('action', 'update');
   data.append('provider', provider);
   data.append('accountName', accountName);
   data.append('accountNumber', accountNumber);
+  data.append('reservationDepositAmount', String(reservationDepositAmount));
   if (image) data.append('image', image);
   return request('records.php', { method: 'POST', formData: data });
 }

@@ -52,7 +52,7 @@ const DonutChart = ({ segments, size = 120, thickness = 24 }) => {
   return (
     <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
       {}
-      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#1e293b" strokeWidth={thickness} />
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="#e2e8f0" strokeWidth={thickness} />
       {paths}
     </svg>
   );
@@ -107,14 +107,13 @@ export const DuesSummaryCharts = () => {
   ].filter(s => s.value > 0);
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl mx-auto">
-      <div>
-        <h2 className="text-xl font-bold text-slate-100">Dues & Collection Summary</h2>
-        <p className="text-xs text-slate-500 mt-0.5">Overview of payment collection, overdue accounts, and pending balances</p>
-      </div>
+    <div className="mx-auto max-w-6xl space-y-6 p-5 sm:p-7">
+      <header className="ui-page-header border-b border-slate-200 pb-5">
+        <div><p className="ui-eyebrow">Finance analytics</p><h1 className="text-2xl font-extrabold tracking-tight text-slate-100 sm:text-3xl">Dues & Collection Summary</h1><p className="mt-1 text-sm text-slate-500">Overview of payment collection, overdue accounts, and pending balances</p></div>
+      </header>
 
       {}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: 'Total Collected', value: `₱${stats.totalCollected.toLocaleString()}`, icon: CheckCircle, color: 'text-emerald-400', bg: 'bg-emerald-900/30 border-emerald-800/50' },
           { label: 'Pending Validation', value: `₱${stats.totalPending.toLocaleString()}`, icon: TrendingUp, color: 'text-amber-400', bg: 'bg-amber-900/30 border-amber-800/50' },
@@ -123,7 +122,7 @@ export const DuesSummaryCharts = () => {
         ].map((kpi, i) => {
           const Icon = kpi.icon;
           return (
-            <div key={i} className={`p-4 rounded-2xl border ${kpi.bg} space-y-1`}>
+            <div key={i} className={`ui-stat-card tone-${i === 0 ? 'emerald' : i === 1 ? 'amber' : i === 2 ? 'red' : 'blue'} relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-2 ${kpi.bg}`}>
               <div className="flex items-center gap-2">
                 <Icon className={`w-4 h-4 ${kpi.color}`} />
                 <div className="text-[10px] text-slate-500">{kpi.label}</div>

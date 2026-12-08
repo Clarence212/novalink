@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 
-const CONSENT_COOKIE = 'novalink_cookie_consent';
+const CONSENT_COOKIE = 'novalink_cookie_consent_v2';
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
 const readConsent = () => document.cookie
@@ -32,53 +33,27 @@ export const CookieConsent = () => {
   const choose = (preference) => {
     saveConsent(preference);
     setVisible(false);
+    setShowDetails(false);
   };
 
   if (!visible) return null;
 
   return (
-    <section
-      className="fixed bottom-4 right-4 z-[60] w-[calc(100%-2rem)] max-w-sm rounded-lg border border-slate-200 bg-white p-4 text-slate-700 shadow-2xl shadow-slate-950/20 sm:bottom-5 sm:right-5"
-      role="region"
-      aria-label="Cookie preferences"
-    >
-      <h2 className="text-sm font-bold text-slate-900">Cookie preferences</h2>
-      <p className="mt-2 text-xs leading-5 text-slate-600">
-        NovaLink uses cookies for secure sign-in and to remember your preferences.{' '}
-        <button
-          type="button"
-          className="font-semibold text-blue-700 underline decoration-blue-300 underline-offset-2 hover:text-blue-800"
-          onClick={() => setShowDetails((current) => !current)}
-          aria-expanded={showDetails}
-          aria-controls="cookie-consent-details"
-        >
-          More info
-        </button>
-      </p>
-
-      {showDetails && (
-        <div id="cookie-consent-details" className="mt-3 rounded-md bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-          <p>Secure session cookies are necessary and cannot be disabled while using the portal. Selecting Remember me can keep the session available on that device for up to 30 days.</p>
-          <p className="mt-1">NovaLink currently does not use advertising or analytics cookies. Your selection is remembered for up to one year.</p>
+    <aside className="cookie-consent-banner fixed inset-x-0 bottom-0 z-[60]" role="region" aria-label="Cookie preferences">
+      <div className="cookie-consent-main flex flex-col gap-4 px-5 py-4 sm:px-7 lg:flex-row lg:items-center lg:gap-7">
+        <p className="min-w-0 flex-1 text-sm leading-6">
+          NovaLink uses essential cookies to keep you signed in and remember your cookie choice.{' '}
+          <button type="button" className="cookie-consent-link" onClick={() => setShowDetails((open) => !open)} aria-expanded={showDetails} aria-controls="cookie-consent-details">Cookie Details</button>
+        </p>
+        <div className="cookie-consent-actions flex flex-wrap items-center gap-3 lg:shrink-0">
+          <button type="button" className="cookie-consent-choice cookie-consent-reject" onClick={() => choose('necessary')}>Accept necessary cookies</button>
+          <button type="button" className="cookie-consent-choice cookie-consent-accept" onClick={() => choose('accepted')}>Accept All Cookies</button>
         </div>
-      )}
-
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={() => choose('necessary')}
-          className="min-h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-        >
-          Disallow optional
-        </button>
-        <button
-          type="button"
-          onClick={() => choose('accepted')}
-          className="min-h-10 rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-        >
-          Allow cookies
-        </button>
+        <button type="button" onClick={() => choose('necessary')} className="cookie-consent-close absolute right-3 top-3 rounded p-2" aria-label="Close cookie notice"><X className="h-4 w-4" /></button>
       </div>
-    </section>
+      {showDetails && <div id="cookie-consent-details" className="cookie-consent-details px-5 pb-4 sm:px-7">
+        <p><strong>Essential cookies</strong> are always active for secure sign-in and to save this preference. NovaLink does not currently use optional analytics or advertising cookies.</p>
+      </div>}
+    </aside>
   );
 };

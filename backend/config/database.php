@@ -25,7 +25,7 @@ function getDbConnection(): ?PDO
     }
 
     $host = config_value('DB_HOST', 'NOVALINK_DB_HOST', '127.0.0.1');
-    $port = config_value('DB_PORT', 'NOVALINK_DB_PORT', '3306');
+    $port = config_value('DB_PORT', 'NOVALINK_DB_PORT', '3307');
     $name = config_value('DB_NAME', 'NOVALINK_DB_NAME', 'novalink_db');
     $user = config_value('DB_USER', 'NOVALINK_DB_USER');
     $pass = config_value('DB_PASS', 'NOVALINK_DB_PASS');

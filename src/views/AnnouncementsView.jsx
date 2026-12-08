@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Plus, Bell, X, AlertTriangle } from 'lucide-react';
+import { Plus, Bell, X, AlertTriangle, LoaderCircle, CalendarDays, Send } from 'lucide-react';
 import { EmptyState, PageHeader } from '../components/ui/Primitives';
 
 const priorityConfig = {
-  urgent: { label: 'Urgent', border: 'border-red-700/50', bg: 'bg-red-950/30', badge: 'bg-red-900/60 text-red-400', dot: 'bg-red-500' },
-  important: { label: 'Important', border: 'border-amber-700/50', bg: 'bg-amber-950/20', badge: 'bg-amber-900/60 text-amber-400', dot: 'bg-amber-500' },
-  normal: { label: 'Normal', border: 'border-slate-700', bg: 'bg-slate-800', badge: 'bg-slate-700 text-slate-400', dot: 'bg-slate-500' },
+  urgent: { label: 'Urgent', tone: 'border-red-200 bg-red-50 text-red-800', edge: 'border-l-red-600' },
+  important: { label: 'Important', tone: 'border-amber-200 bg-amber-50 text-amber-900', edge: 'border-l-amber-500' },
+  normal: { label: 'General', tone: 'border-blue-200 bg-blue-50 text-blue-800', edge: 'border-l-blue-600' },
 };
 
 export const AnnouncementsView = () => {
@@ -14,110 +14,71 @@ export const AnnouncementsView = () => {
   const isAdmin = currentUser?.role === 'admin';
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ title: '', content: '', priority: 'normal' });
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!form.title.trim() || !form.content.trim()) return;
-    const result = await addAnnouncement(form);
-    if (result.success) {
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const title = form.title.trim();
+    const content = form.content;
+    if (!title || !content.trim()) {
+      setSubmitError('Enter both a title and announcement details before posting.');
+      return;
+    }
+    if (title.length > 180 || content.length > 10000) {
+      setSubmitError('The title must be 180 characters or fewer, and the details must be 10,000 characters or fewer.');
+      return;
+    }
+
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const result = await addAnnouncement({ title, content, priority: form.priority });
+      if (!result?.success) {
+        setSubmitError(result?.message || 'The announcement could not be published. Please try again.');
+        return;
+      }
       setForm({ title: '', content: '', priority: 'normal' });
       setShowForm(false);
+    } catch (error) {
+      setSubmitError(error.message || 'The announcement could not be published. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-4 md:p-6">
-      <PageHeader eyebrow="Communication" title="Announcements & Notices" description="Community updates from Novaville HOA Administration." actions={isAdmin && (
-          <button
-            type="button"
-            onClick={() => setShowForm(!showForm)}
-            className="ui-button bg-blue-600 text-white hover:bg-blue-500"
-          >
-            <Plus className="w-4 h-4" /> Post Announcement
-          </button>
-        )} />
+    <div className="announcement-page w-full space-y-6 px-4 py-5 sm:px-8 sm:py-8 lg:px-10">
+      <PageHeader
+        eyebrow="Community notices"
+        title="Announcements"
+        description={isAdmin ? 'Post clear updates for Novaville residents.' : 'Updates and notices from Novaville HOA Administration.'}
+        actions={isAdmin && <button type="button" onClick={() => { setShowForm((open) => !open); setSubmitError(''); }} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white hover:bg-blue-800"><Plus className="h-5 w-5" /> Post notice</button>}
+      />
 
-      {}
-      {isAdmin && showForm && (
-        <div className="bg-slate-800 border border-slate-700 rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-bold text-slate-200">New Announcement</h3>
-            <button onClick={() => setShowForm(false)} className="text-slate-500 hover:text-white transition"><X className="w-4 h-4" /></button>
+      {isAdmin && showForm && <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-200 border-l-4 border-l-blue-600 bg-white p-5 shadow-sm sm:p-7">
+        <div className="mb-5 flex items-start justify-between gap-4"><div><p className="text-sm font-bold uppercase tracking-wide text-blue-800">New notice</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Write an announcement</h2></div><button type="button" onClick={() => { setShowForm(false); setSubmitError(''); }} disabled={submitting} aria-label="Close announcement form" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-50"><X className="h-5 w-5" /></button></div>
+        <div className="space-y-5">
+          {submitError && <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-base leading-6 text-red-900" role="alert"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" /><p>{submitError}</p></div>}
+          <label className="block"><span className="mb-2 block text-base font-bold text-slate-800">Title</span><input type="text" required maxLength={180} value={form.title} onChange={(event) => { setForm({ ...form, title: event.target.value }); setSubmitError(''); }} placeholder="Short, clear headline" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100" /></label>
+          <label className="block"><span className="mb-2 block text-base font-bold text-slate-800">Details</span><textarea required rows={5} maxLength={10000} value={form.content} onChange={(event) => { setForm({ ...form, content: event.target.value }); setSubmitError(''); }} placeholder="Write the information residents need." className="w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-base leading-7 text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100" /></label>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"><label className="block"><span className="mb-2 block text-base font-bold text-slate-800">Priority</span><select value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"><option value="normal">General</option><option value="important">Important</option><option value="urgent">Urgent</option></select><span className="mt-1 block text-sm text-slate-600">Use urgent for time-sensitive safety or access notices.</span></label>
+            <div className="flex flex-wrap gap-3"><button type="submit" disabled={submitting} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60">{submitting ? <><LoaderCircle className="h-5 w-5 animate-spin" /> Posting…</> : <><Send className="h-4 w-4" /> Post and notify</>}</button><button type="button" disabled={submitting} onClick={() => { setShowForm(false); setSubmitError(''); }} className="min-h-12 rounded-xl border border-slate-300 bg-white px-5 py-3 text-base font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button></div>
           </div>
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Title</label>
-              <input
-                type="text"
-                required
-                value={form.title}
-                onChange={e => setForm({ ...form, title: e.target.value })}
-                placeholder="Announcement title..."
-                className="w-full px-3 py-2 rounded-xl bg-slate-700 border border-slate-600 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Content</label>
-              <textarea
-                required
-                rows={4}
-                value={form.content}
-                onChange={e => setForm({ ...form, content: e.target.value })}
-                placeholder="Write the full announcement here..."
-                className="w-full px-3 py-2 rounded-xl bg-slate-700 border border-slate-600 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 resize-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Priority</label>
-              <select
-                value={form.priority}
-                onChange={e => setForm({ ...form, priority: e.target.value })}
-                className="px-3 py-2 rounded-xl bg-slate-700 border border-slate-600 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
-              >
-                <option value="normal">Normal</option>
-                <option value="important">Important</option>
-                <option value="urgent">Urgent</option>
-              </select>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <button type="submit" className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
-                Post & Notify Residents
-              </button>
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-300 text-xs font-medium transition">
-                Cancel
-              </button>
-            </div>
-          </form>
         </div>
-      )}
+      </form>}
 
-      {}
-      <div className="space-y-4">
-        {announcements.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-700"><EmptyState icon={Bell} title="No announcements yet" description="Published community updates will appear here." /></div>
-        ) : (
-          announcements.map(a => {
-            const config = priorityConfig[a.priority] || priorityConfig.normal;
-            return (
-              <div key={a.id} className={`rounded-2xl border p-5 ${config.bg} ${config.border}`}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 flex-1">
-                    <div className={`w-2 h-2 rounded-full ${config.dot} mt-1.5 shrink-0`}></div>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-slate-100">{a.title}</h3>
-                        <span className={`text-[10px] px-2 py-0.5 rounded-md font-semibold ${config.badge}`}>{config.label}</span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-2 leading-relaxed">{a.content}</p>
-                      <div className="text-[10px] text-slate-600 mt-2">Posted by NHAI Administration · {a.datePosted}</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+      <section aria-labelledby="announcement-list-heading">
+        <div className="mb-2 flex items-end justify-between gap-4"><div><p className="text-sm font-bold uppercase tracking-wide text-blue-800">Bulletin</p><h2 id="announcement-list-heading" className="mt-1 text-2xl font-extrabold text-slate-900">Latest notices</h2></div></div>
+        {announcements.length === 0 ? <div className="border-y border-slate-200 bg-white"><EmptyState icon={Bell} title="No announcements yet" description="Published community updates will appear here." action={isAdmin && <button type="button" onClick={() => setShowForm(true)} className="min-h-12 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white">Post the first notice</button>} /></div> : <div className="space-y-4">{announcements.map((announcement) => {
+          const config = priorityConfig[announcement.priority] || priorityConfig.normal;
+          return <article key={announcement.id} className={`announcement-item w-full min-w-0 rounded-xl border border-slate-200 border-l-4 bg-white px-4 py-5 shadow-sm sm:px-7 sm:py-6 ${config.edge}`}>
+            <div className="mb-3 flex w-full flex-wrap items-center gap-x-4 gap-y-2"><span className={`inline-flex rounded-full border px-3 py-1 text-sm font-extrabold ${config.tone}`}>{config.label}</span><span className="inline-flex items-center gap-2 text-sm font-medium text-slate-600"><CalendarDays className="h-4 w-4" /><time>{announcement.datePosted}</time></span><span className="text-sm font-medium text-slate-500">Posted by NHAI Administration</span></div>
+            <h3 className="w-full text-xl font-extrabold leading-snug text-slate-950">{announcement.title}</h3>
+            <p className="announcement-message mt-2 w-full text-base leading-7 text-slate-700">{announcement.content}</p>
+          </article>;
+        })}</div>}
+      </section>
     </div>
   );
 };

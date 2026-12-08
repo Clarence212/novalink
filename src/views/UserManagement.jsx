@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Archive, CheckCircle, Clock3, Edit2, Eraser, History, KeyRound, LockOpen, MailCheck,
-  RotateCcw, Search, ShieldAlert, UserCheck, UserPlus, UserX, X, XCircle,
+  RotateCcw, Search, ShieldAlert, Trash2, UserCheck, UserPlus, UserX, X, XCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { ConfirmDialog, EmptyState } from '../components/ui/Primitives';
@@ -107,7 +107,7 @@ const historyDetail = (entry) => {
 const ActionButton = ({ children, className = '', ...props }) => (
   <button
     type="button"
-    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-white text-[10px] font-bold transition disabled:opacity-40 disabled:cursor-not-allowed ${className}`}
+    className={`account-action-button inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold leading-5 text-white transition disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
     {...props}
   >
     {children}
@@ -118,7 +118,8 @@ export const UserManagement = () => {
   const {
     users = [], homeowners = [], currentUser = null, createUserAccount, approveUser, rejectUser,
     deactivateUser, reactivateUser, editUser, unlockUser, forceUserPasswordReset,
-    resendUserVerification, archiveUser, anonymizeUser, accountLifecycleReady,
+    resendUserVerification, anonymizeUser, deleteUserPermanently,
+    accountLifecycleReady, accountPermanentDeleteReady,
   } = useApp();
   const safeUsers = Array.isArray(users) ? users : [];
   const safeHomeowners = Array.isArray(homeowners) ? homeowners : [];
@@ -127,6 +128,11 @@ export const UserManagement = () => {
   const [filterStatus, setFilterStatus] = useState('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const [approvingUser, setApprovingUser] = useState(null);
+  const [approvalHomeownerId, setApprovalHomeownerId] = useState('');
+  const [newHouseholdBlockLot, setNewHouseholdBlockLot] = useState('');
+  const [newHouseholdStreet, setNewHouseholdStreet] = useState('');
+  const [newHouseholdContactNumber, setNewHouseholdContactNumber] = useState('');
   const [historyUser, setHistoryUser] = useState(null);
   const [busyAction, setBusyAction] = useState('');
   const [roleChangeConfirmed, setRoleChangeConfirmed] = useState(false);
@@ -134,6 +140,8 @@ export const UserManagement = () => {
   const [confirmationReason, setConfirmationReason] = useState('');
   const [anonymizingUser, setAnonymizingUser] = useState(null);
   const [anonymizeEmail, setAnonymizeEmail] = useState('');
+  const [removingUser, setRemovingUser] = useState(null);
+  const [removeConfirmEmail, setRemoveConfirmEmail] = useState('');
   const [newUserData, setNewUserData] = useState({
     fullName: '', email: '', password: '', role: 'admin', homeownerId: '',
   });
@@ -147,6 +155,39 @@ export const UserManagement = () => {
     } finally {
       setBusyAction('');
     }
+  };
+
+  const openResidentApproval = (user, suggestedHomeowner = null) => {
+    setApprovingUser(user);
+    const suggestedAvailable = suggestedHomeowner && Number(suggestedHomeowner.linkedUserCount || 0) < 2;
+    const requestedAddress = String(user.requestedAddress || '').trim();
+    const addressSeparator = requestedAddress.lastIndexOf(',');
+    const addressParts = addressSeparator < 0
+      ? [requestedAddress, '']
+      : [requestedAddress.slice(0, addressSeparator).trim(), requestedAddress.slice(addressSeparator + 1).trim()];
+    setApprovalHomeownerId(suggestedAvailable
+      ? suggestedHomeowner.id
+      : !suggestedHomeowner && user.residencyType !== 'renter' ? '__create__' : '');
+    setNewHouseholdBlockLot(addressParts.shift() || '');
+    setNewHouseholdStreet(addressParts.join(', '));
+    setNewHouseholdContactNumber('');
+  };
+
+  const approveResidentRegistration = async (event) => {
+    event.preventDefault();
+    if (!approvingUser || !approvalHomeownerId) return;
+    const createNewHousehold = approvalHomeownerId === '__create__';
+    const newHousehold = createNewHousehold ? {
+      newHouseholdBlockLot: newHouseholdBlockLot.trim(),
+      newHouseholdStreet: newHouseholdStreet.trim(),
+      newHouseholdContactNumber: newHouseholdContactNumber.trim(),
+    } : null;
+    const result = await withBusy(`approve-${approvingUser.id}`, () => approveUser(
+      approvingUser.id,
+      createNewHousehold ? '' : approvalHomeownerId,
+      newHousehold,
+    ));
+    if (result?.success) setApprovingUser(null);
   };
 
   const handleCreateSubmit = async (event) => {
@@ -191,6 +232,17 @@ export const UserManagement = () => {
     if (result?.success) setConfirmation(null);
   };
 
+  const handlePermanentRemoval = async (event) => {
+    event.preventDefault();
+    if (!removingUser || removeConfirmEmail.trim().toLowerCase() !== removingUser.email.toLowerCase()) return;
+    const result = await withBusy(`delete-${removingUser.id}`, () => deleteUserPermanently(removingUser.id, removeConfirmEmail.trim()));
+    if (result.success) {
+      setRemovingUser(null);
+      setRemoveConfirmEmail('');
+      setEditingUser(null);
+    }
+  };
+
   const filtered = useMemo(() => safeUsers.filter((user) => {
     if (!user) return false;
     const needle = search.trim().toLowerCase();
@@ -216,9 +268,17 @@ export const UserManagement = () => {
     && (editData.homeownerId || '') !== (editingUser.homeownerId || ''),
   );
   const accessChanged = roleChanged || homeownerChanged;
+  const creatingNewHousehold = approvalHomeownerId === '__create__';
+  const approvalDetailsReady = !creatingNewHousehold || Boolean(
+    newHouseholdBlockLot.trim() && newHouseholdStreet.trim()
+  );
+  const canApproveResidentRegistration = Boolean(approvalHomeownerId && approvalDetailsReady);
+  const approvalHasHouseholdMatch = approvingUser
+    ? possibleHouseholdMatches(approvingUser, safeHomeowners).length > 0
+    : false;
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
+    <div className="user-management-page w-full max-w-none p-5 sm:p-6 xl:px-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-slate-100">Account Administration</h2>
@@ -256,8 +316,9 @@ export const UserManagement = () => {
       </div>
 
       <div className="bg-slate-800 border border-slate-700 rounded-2xl overflow-hidden overflow-x-auto">
-        <table data-responsive-table="true" className="w-full text-xs min-w-[1080px]">
-          <thead><tr className="text-left text-[10px] text-slate-500 uppercase tracking-wider border-b border-slate-700"><th className="px-5 py-3">Account</th><th className="px-5 py-3">Access</th><th className="px-5 py-3">Security</th><th className="px-5 py-3">Recent activity</th><th className="px-5 py-3">Actions</th></tr></thead>
+        {!accountPermanentDeleteReady && <p className="border-b border-amber-700/50 bg-amber-950/20 px-5 py-3 text-xs text-amber-200">Permanent account removal requires database migration 011. Apply <code>backend/migrations/011_permanent_account_removal.sql</code> to enable it. Blocking remains available.</p>}
+        <table data-responsive-table="true" className="user-management-table w-full text-xs min-w-[1180px]">
+          <thead><tr className="text-left text-[10px] text-slate-500 uppercase tracking-wider border-b border-slate-700"><th className="w-[17%] px-5 py-3">Account</th><th className="w-[19%] px-5 py-3">Access</th><th className="w-[15%] px-5 py-3">Security</th><th className="w-[15%] px-5 py-3">Recent activity</th><th className="w-[34%] px-5 py-3">Account actions</th></tr></thead>
           <tbody className="divide-y divide-slate-700/50">
             {filtered.map((user) => {
               const locked = isLocked(user);
@@ -267,23 +328,22 @@ export const UserManagement = () => {
               return (
                 <tr key={user.id} className="hover:bg-slate-700/30 transition align-top">
                   <td data-label="Account" className="px-5 py-4"><p className="font-medium text-slate-200">{user.fullName}</p><p className="text-slate-500 mt-1">{user.email}</p><div className="flex gap-1.5 mt-2">{roleBadge(user.role)}{statusBadge(user.status)}</div></td>
-                  <td data-label="Access" className="px-5 py-4 text-slate-400 space-y-1.5"><p>{user.homeownerId ? 'Linked household' : user.role === 'resident' ? 'No household linked' : 'Personnel account'}</p>{user.requestedAddress && <p className="text-slate-500">Entered: {user.requestedAddress}</p>}{suggestedHousehold && !user.homeownerId && <div className="mt-2 max-w-xs border-l-2 border-amber-400 bg-amber-950/30 px-2.5 py-2 text-[10px] leading-4 text-amber-200"><p className="font-bold">Possible household match</p><p>{suggestedHousehold.ownerName} — {homeownerAddress(suggestedHousehold)}</p>{suggestedHousehold.linkedUserCount > 0 && <p className="mt-1 text-amber-300">Already shared by {suggestedHousehold.linkedUserCount} account{suggestedHousehold.linkedUserCount === 1 ? '' : 's'}.</p>}</div>}<p>Approved: {formatDateTime(user.approvedAt)}</p>{user.approvedByName && <p className="text-slate-500">By {user.approvedByName}</p>}</td>
+                  <td data-label="Access" className="px-5 py-4 text-slate-400 space-y-1.5"><p>{user.homeownerId ? 'Linked household' : user.role === 'resident' ? 'No household linked' : 'Personnel account'}</p>{user.requestedAddress && <><p className="text-slate-500">Entered: {user.requestedAddress}</p><p>Applying as: <strong className="capitalize text-slate-300">{user.residencyType || 'homeowner'}</strong></p>{user.residencyType === 'renter' && <p>Homeowner: {user.requestedOwnerName} · {user.requestedOwnerEmail}</p>}</>}{suggestedHousehold && !user.homeownerId && <div className="mt-2 max-w-xs border-l-2 border-amber-400 bg-amber-950/30 px-2.5 py-2 text-[10px] leading-4 text-amber-200"><p className="font-bold">Possible household match</p><p>{suggestedHousehold.ownerName} — {homeownerAddress(suggestedHousehold)}</p>{suggestedHousehold.linkedUserCount > 0 && <p className="mt-1 text-amber-300">Already shared by {suggestedHousehold.linkedUserCount} account{suggestedHousehold.linkedUserCount === 1 ? '' : 's'}.</p>}</div>}<p>Approved: {formatDateTime(user.approvedAt)}</p>{user.approvedByName && <p className="text-slate-500">By {user.approvedByName}</p>}</td>
                   <td data-label="Security" className="px-5 py-4 space-y-1.5"><p className={user.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>{user.emailVerified ? 'Email verified' : 'Email verification required'}</p>{locked ? <p className="text-red-400">Locked until {formatDateTime(user.lockedUntil)}</p> : <p className="text-slate-500">Failed attempts: {user.failedLoginAttempts || 0}</p>}{user.forcePasswordChange && <p className="text-amber-400">Password change required</p>}</td>
                   <td data-label="Recent activity" className="px-5 py-4 text-slate-400 space-y-1.5"><p>Last login: {formatDateTime(user.lastLoginAt)}</p><p>Created: {formatDateTime(user.createdAt)}</p></td>
                   <td data-label="Actions" className="px-5 py-4">
-                    <div className="flex gap-1.5 flex-wrap max-w-[360px]">
-                      {user.status === 'pending' && <><ActionButton disabled={rowBusy} onClick={() => withBusy(`approve-${user.id}`, () => approveUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Approve</ActionButton><ActionButton disabled={rowBusy} onClick={() => requestConfirmation({ key: `reject-${user.id}`, title: `Reject ${user.fullName}?`, description: 'This account will not be able to sign in or complete registration.', impact: 'The decision is reversible by reactivating the account, and the reason is recorded in its audit history.', confirmLabel: 'Reject account', requireReason: true, operation: (reason) => rejectUser(user.id, reason) })} className="bg-red-600/70 hover:bg-red-600"><XCircle className="w-3 h-3" /> Reject</ActionButton></>}
-                      {user.status !== 'archived' && user.role === 'resident' && <ActionButton disabled={rowBusy} onClick={() => handleEditOpen(user, suggestedHousehold?.id || '')} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> {user.homeownerId ? 'Change address link' : suggestedHousehold ? 'Review address match' : 'Link address'}</ActionButton>}
-                      {user.status !== 'archived' && <ActionButton disabled={rowBusy} onClick={() => handleEditOpen(user)} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> Edit</ActionButton>}
-                      {user.status === 'active' && user.id !== currentUser?.id && <ActionButton disabled={rowBusy} onClick={() => requestConfirmation({ key: `deactivate-${user.id}`, title: `Deactivate ${user.fullName}?`, description: 'The account will lose access immediately.', impact: 'Existing records remain intact. An administrator can reactivate the account later.', confirmLabel: 'Deactivate account', requireReason: true, operation: (reason) => deactivateUser(user.id, reason) })} className="bg-slate-600 hover:bg-slate-500"><UserX className="w-3 h-3" /> Deactivate</ActionButton>}
-                      {(user.status === 'inactive' || user.status === 'rejected') && <ActionButton disabled={rowBusy} onClick={() => withBusy(`reactivate-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><UserCheck className="w-3 h-3" /> Reactivate</ActionButton>}
-                      {user.status === 'archived' && !user.anonymizedAt && <ActionButton disabled={rowBusy} onClick={() => withBusy(`restore-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><RotateCcw className="w-3 h-3" /> Restore</ActionButton>}
-                      {accountLifecycleReady && user.status !== 'archived' && user.id !== currentUser?.id && <ActionButton disabled={rowBusy} onClick={() => requestConfirmation({ key: `archive-${user.id}`, title: `Archive ${user.fullName}?`, description: 'The account will lose access and any household link will be removed.', impact: 'Operational records and audit history remain. The account can be restored later until its personal data is anonymized.', confirmLabel: 'Archive account', requireReason: true, operation: (reason) => archiveUser(user.id, reason) })} className="bg-violet-700 hover:bg-violet-600"><Archive className="w-3 h-3" /> Archive</ActionButton>}
-                      {accountLifecycleReady && user.status === 'archived' && !user.anonymizedAt && <ActionButton disabled={rowBusy} onClick={() => { setAnonymizingUser(user); setAnonymizeEmail(''); }} className="bg-red-800 hover:bg-red-700"><Eraser className="w-3 h-3" /> Anonymize</ActionButton>}
-                      {!user.emailVerified && user.status !== 'archived' && <ActionButton disabled={rowBusy} onClick={() => withBusy(`verify-${user.id}`, () => resendUserVerification(user.id))} className="bg-sky-600/70 hover:bg-sky-600"><MailCheck className="w-3 h-3" /> Resend verification</ActionButton>}
-                      {(locked || user.failedLoginAttempts > 0) && <ActionButton disabled={rowBusy} onClick={() => withBusy(`unlock-${user.id}`, () => unlockUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><LockOpen className="w-3 h-3" /> Unlock</ActionButton>}
-                      {user.id !== currentUser?.id && !['rejected', 'archived'].includes(user.status) && <ActionButton disabled={rowBusy || user.forcePasswordChange} onClick={() => requestConfirmation({ key: `reset-${user.id}`, title: `Require a password change for ${user.fullName}?`, description: 'The user can continue only after setting a new private password at their next sign-in.', impact: 'This does not reveal or replace the current password.', confirmLabel: 'Require password change', tone: 'warning', operation: () => forceUserPasswordReset(user.id) })} className="bg-amber-700 hover:bg-amber-600"><KeyRound className="w-3 h-3" /> Force reset</ActionButton>}
-                      <ActionButton disabled={rowBusy} onClick={() => setHistoryUser(user)} className="bg-violet-700/80 hover:bg-violet-600"><History className="w-3 h-3" /> History</ActionButton>
+                    <div className="account-actions flex flex-wrap items-center gap-3" aria-label={`Available actions for ${user.fullName}`}>
+                      {user.status === 'pending' && user.role === 'resident' && <ActionButton title="Review email, address, and household details, then approve in one action" disabled={rowBusy || !user.emailVerified} onClick={() => openResidentApproval(user, suggestedHousehold)} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Review & approve</ActionButton>}
+                      {user.status === 'pending' && user.role !== 'resident' && <ActionButton title="Approve this account" disabled={rowBusy} onClick={() => withBusy(`approve-${user.id}`, () => approveUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Approve account</ActionButton>}
+                      {user.status === 'pending' && <ActionButton title="Reject this account and record a reason" disabled={rowBusy} onClick={() => requestConfirmation({ key: `reject-${user.id}`, title: `Reject ${user.fullName}?`, description: 'This account will not be able to sign in or complete registration.', impact: 'The decision is reversible by reactivating the account, and the reason is recorded in its audit history.', confirmLabel: 'Reject account', requireReason: true, operation: (reason) => rejectUser(user.id, reason) })} className="bg-red-600/70 hover:bg-red-600"><XCircle className="w-3 h-3" /> Reject account</ActionButton>}
+                      {user.status !== 'archived' && user.role === 'resident' && !(user.status === 'pending' && user.requestedAddress) && <ActionButton title="Review or update the resident's linked household record" disabled={rowBusy} onClick={() => handleEditOpen(user, suggestedHousehold?.id || '')} className="bg-indigo-600 hover:bg-indigo-700"><Edit2 className="w-3 h-3" /> {user.homeownerId ? 'Change household' : suggestedHousehold ? 'Review match' : 'Link household'}</ActionButton>}
+                      {user.status !== 'archived' && <ActionButton title="Change account details or role" disabled={rowBusy} onClick={() => handleEditOpen(user)} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> Edit account</ActionButton>}
+                      {(user.status === 'inactive' || user.status === 'rejected') && <ActionButton title="Allow this account to sign in again" disabled={rowBusy} onClick={() => withBusy(`reactivate-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><UserCheck className="w-3 h-3" /> Reactivate account</ActionButton>}
+                      {user.status === 'archived' && !user.anonymizedAt && <ActionButton title="Restore this archived account" disabled={rowBusy} onClick={() => withBusy(`restore-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><RotateCcw className="w-3 h-3" /> Restore account</ActionButton>}
+                      {accountLifecycleReady && user.status === 'archived' && !user.anonymizedAt && <ActionButton title="Replace personal details with anonymized values" disabled={rowBusy} onClick={() => { setAnonymizingUser(user); setAnonymizeEmail(''); }} className="bg-red-800 hover:bg-red-700"><Eraser className="w-3 h-3" /> Anonymize account</ActionButton>}
+                      {!user.emailVerified && user.status !== 'archived' && <ActionButton title="Send the account verification email again" disabled={rowBusy} onClick={() => withBusy(`verify-${user.id}`, () => resendUserVerification(user.id))} className="bg-sky-600/70 hover:bg-sky-600"><MailCheck className="w-3 h-3" /> Resend verification</ActionButton>}
+                      {(locked || user.failedLoginAttempts > 0) && <ActionButton title="Clear the sign-in lock" disabled={rowBusy} onClick={() => withBusy(`unlock-${user.id}`, () => unlockUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><LockOpen className="w-3 h-3" /> Unlock account</ActionButton>}
+                      <ActionButton title="View this account's audit history" disabled={rowBusy} onClick={() => setHistoryUser(user)} className="bg-violet-700/80 hover:bg-violet-600"><History className="w-3 h-3" /> View history</ActionButton>
                     </div>
                   </td>
                 </tr>
@@ -311,18 +371,73 @@ export const UserManagement = () => {
         </div>
       )}
 
+      {approvingUser && (
+        <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-slate-950/80 p-3 backdrop-blur-sm sm:items-center sm:p-5">
+          <section className="my-auto max-h-[90dvh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 text-slate-900 shadow-2xl sm:p-6 lg:p-8" role="dialog" aria-modal="true" aria-labelledby="resident-approval-title">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0"><h2 id="resident-approval-title" className="text-xl font-extrabold sm:text-2xl">Review resident registration</h2><p className="mt-1 max-w-2xl text-sm text-slate-600">Review the verified email and address, connect the household, then approve the account.</p></div>
+              <button type="button" onClick={() => setApprovingUser(null)} className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="Close review"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-slate-100 p-4 sm:grid-cols-2 sm:p-5">
+              <div className="min-w-0"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Applicant</span><strong className="mt-1 block break-words text-slate-900">{approvingUser.fullName}</strong></div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide text-slate-600">Verified email</span>{approvingUser.emailVerified && <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800">Verified</span>}</div>
+                <strong className="mt-1 block break-all text-slate-900">{approvingUser.email}</strong>
+              </div>
+              <div className="min-w-0"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Residency type</span><strong className="mt-1 block capitalize text-slate-900">{approvingUser.residencyType || 'Homeowner'}</strong></div>
+              <div className="min-w-0"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Address entered</span><strong className="mt-1 block break-words text-slate-900">{approvingUser.requestedAddress || 'No address provided'}</strong></div>
+              {approvingUser.residencyType === 'renter' && <div className="min-w-0 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Homeowner supplied by renter</span><strong className="mt-1 block break-words text-slate-900">{approvingUser.requestedOwnerName} · {approvingUser.requestedOwnerEmail}</strong></div>}
+            </div>
+            <form onSubmit={approveResidentRegistration} className="space-y-5">
+              <label className="block text-sm font-bold text-slate-800">Confirm household record
+                <select required value={approvalHomeownerId} onChange={(event) => setApprovalHomeownerId(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none">
+                  <option value="">Choose the matching homeowner record</option>
+                  {approvingUser.residencyType !== 'renter' && <option value="__create__">Create a new homeowner record (first household account)</option>}
+                  {safeHomeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id} disabled={Number(homeowner.linkedUserCount || 0) >= 2}>{homeowner.ownerName} — {homeownerAddress(homeowner)} · {homeowner.linkedUserCount || 0}/2 accounts · {homeowner.email}</option>)}
+                </select>
+                {approvingUser.residencyType === 'renter' && !approvalHasHouseholdMatch && <span className="mt-2 block text-sm font-normal leading-5 text-amber-800">No matching homeowner record was found. Add the homeowner’s master record under Homeowners’ Records first, then return here to approve the renter.</span>}
+                {approvingUser.residencyType !== 'renter' && !approvalHasHouseholdMatch && <span className="mt-2 block text-sm font-normal leading-5 text-slate-600">No matching household record was found. For the first account at this address, choose “Create a new homeowner record.” The household and approval will be saved together.</span>}
+              </label>
+              {approvalHomeownerId === '__create__' && <div className="grid gap-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 sm:grid-cols-2">
+                <div className="sm:col-span-2"><h3 className="text-sm font-bold text-slate-900">New homeowner record</h3><p className="mt-1 text-xs leading-5 text-slate-600">The applicant’s name, verified email, and entered address will be used. Confirm the address details. A contact number can be added later in Settings.</p></div>
+                <label className="block text-sm font-semibold text-slate-800">Block & lot<input required maxLength={100} value={newHouseholdBlockLot} onChange={(event) => setNewHouseholdBlockLot(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
+                <label className="block text-sm font-semibold text-slate-800">Street<input required maxLength={120} value={newHouseholdStreet} onChange={(event) => setNewHouseholdStreet(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
+                <label className="block text-sm font-semibold text-slate-800 sm:col-span-2">Homeowner contact number <span className="font-normal text-slate-500">(optional)</span><input type="tel" maxLength={30} value={newHouseholdContactNumber} onChange={(event) => setNewHouseholdContactNumber(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
+              </div>}
+              {approvingUser.residencyType === 'renter' && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-900">Select the household whose homeowner name and email match the renter’s details. If it is not listed, add the homeowner’s master record under Homeowners’ Records first; the renter will then be linked during this approval.</p>}
+              <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
+                <button type="button" onClick={() => setApprovingUser(null)} disabled={busyAction === `approve-${approvingUser.id}`} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Cancel</button>
+                <button type="submit" disabled={!canApproveResidentRegistration || busyAction === `approve-${approvingUser.id}`} className={`min-h-12 w-full rounded-xl px-5 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed sm:w-auto ${canApproveResidentRegistration ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'border border-slate-300 bg-slate-200 text-slate-600'}`}>{busyAction === `approve-${approvingUser.id}` ? 'Approving…' : approvalHomeownerId === '__create__' ? 'Create household & approve' : 'Approve & link household'}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl p-6 w-full max-w-md space-y-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+          <div className="edit-account-dialog relative max-h-[90vh] w-full max-w-5xl space-y-6 overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
             <button type="button" onClick={() => setEditingUser(null)} className="absolute top-5 right-5 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
-            <div><h3 className="text-lg font-bold text-slate-100 flex items-center gap-2"><Edit2 className="w-5 h-5 text-blue-400" /> Edit Account</h3><p className="text-xs text-slate-400 mt-1">Update {editingUser.fullName}</p></div>
-            <form onSubmit={handleEditSubmit} className="space-y-4">
-              <label className="block text-xs font-semibold text-slate-300">Role<select value={editData.role} onChange={(event) => { setEditData({ ...editData, role: event.target.value, homeownerId: event.target.value === 'resident' ? editData.homeownerId : '' }); setRoleChangeConfirmed(false); }} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500"><option value="admin">NHAI Administrator</option><option value="security">Security Personnel</option><option value="resident">Resident Homeowner</option></select></label>
-              {editData.role === 'resident' && <label className="block text-xs font-semibold text-slate-300">Household Master Record <span className="font-normal text-slate-500">(optional)</span><select value={editData.homeownerId} onChange={(event) => { setEditData({ ...editData, homeownerId: event.target.value }); setRoleChangeConfirmed(false); }} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500"><option value="">No linked household</option>{homeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id}>{homeowner.ownerName} — {homeownerAddress(homeowner)} ({homeowner.linkedUserCount || 0} linked)</option>)}</select><span className="mt-1.5 block text-[10px] font-normal leading-4 text-slate-500">Linking is optional. Multiple accounts can share this household record.</span></label>}
-              <label className="block text-xs font-semibold text-slate-300">Full Name<input type="text" required value={editData.fullName} onChange={(event) => setEditData({ ...editData, fullName: event.target.value })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500" /></label>
-              <label className="block text-xs font-semibold text-slate-300">Email Address<input type="email" required value={editData.email} onChange={(event) => setEditData({ ...editData, email: event.target.value })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500" /></label>
-              {accessChanged && <label className="flex gap-3 p-3 rounded-xl border border-amber-700/60 bg-amber-950/30 text-xs text-amber-200"><input type="checkbox" checked={roleChangeConfirmed} onChange={(event) => setRoleChangeConfirmed(event.target.checked)} className="mt-0.5" /><span>I confirm this access change. {roleChanged && <>The role will change from <strong>{editingUser.role}</strong> to <strong>{editData.role}</strong>. </>}{homeownerChanged && <>The linked homeowner record will change. </>}Permissions and resident data access may change immediately.</span></label>}
-              <div className="pt-2 flex gap-3"><button type="button" onClick={() => setEditingUser(null)} className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700">Cancel</button><button type="submit" disabled={(accessChanged && !roleChangeConfirmed) || busyAction === `edit-${editingUser.id}`} className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 disabled:text-slate-500 text-white text-xs font-bold">Save Changes</button></div>
+            <div className="pr-10"><h3 className="flex items-center gap-2 text-lg font-bold text-slate-100"><Edit2 className="h-5 w-5 text-blue-400" /> Edit Account</h3><p className="mt-1 text-sm text-slate-400">Update {editingUser.fullName}</p></div>
+            <form onSubmit={handleEditSubmit} className="space-y-6">
+              <div className="grid gap-7 lg:grid-cols-[minmax(0,1.55fr)_minmax(17rem,0.8fr)]">
+                <div className="grid content-start gap-5 sm:grid-cols-2">
+                  <label className="block text-sm font-semibold text-slate-300">Role<select value={editData.role} onChange={(event) => { setEditData({ ...editData, role: event.target.value, homeownerId: event.target.value === 'resident' ? editData.homeownerId : '' }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="admin">NHAI Administrator</option><option value="security">Security Personnel</option><option value="resident">Resident Homeowner</option></select></label>
+                  <label className="block text-sm font-semibold text-slate-300">Full Name<input type="text" required value={editData.fullName} onChange={(event) => setEditData({ ...editData, fullName: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none" /></label>
+                  <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Email Address<input type="email" required value={editData.email} onChange={(event) => setEditData({ ...editData, email: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none" /></label>
+                  {editData.role === 'resident' && !(editingUser.status === 'pending' && editingUser.requestedAddress) && <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Household Master Record <span className="font-normal text-slate-500">(optional)</span><select value={editData.homeownerId} onChange={(event) => { setEditData({ ...editData, homeownerId: event.target.value }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="">No linked household</option>{homeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id}>{homeowner.ownerName} — {homeownerAddress(homeowner)} ({homeowner.linkedUserCount || 0} linked)</option>)}</select><span className="mt-1.5 block text-xs font-normal leading-5 text-slate-500">Linking is optional. Multiple accounts can share this household record.</span></label>}
+                  {accessChanged && <label className="flex gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 sm:col-span-2"><input type="checkbox" checked={roleChangeConfirmed} onChange={(event) => setRoleChangeConfirmed(event.target.checked)} className="mt-1" /><span>I confirm this access change. {roleChanged && <>The role will change from <strong>{editingUser.role}</strong> to <strong>{editData.role}</strong>. </>}{homeownerChanged && <>The linked homeowner record will change. </>}Permissions and resident data access may change immediately.</span></label>}
+                </div>
+                {editingUser.id !== currentUser?.id && !['rejected', 'archived'].includes(editingUser.status) && <div className="flex flex-col gap-3 lg:pl-3">
+                  {!editingUser.forcePasswordChange && <ActionButton title="Require a new password at the next sign-in" disabled={busyAction === `reset-${editingUser.id}`} onClick={() => requestConfirmation({ key: `reset-${editingUser.id}`, title: `Require a password change for ${editingUser.fullName}?`, description: 'The user can continue only after setting a new private password at their next sign-in.', impact: 'This does not reveal or replace the current password.', confirmLabel: 'Require password change', tone: 'warning', operation: async () => { const result = await forceUserPasswordReset(editingUser.id); if (result?.success) setEditingUser(null); return result; } })} className="edit-account-action w-full justify-start bg-amber-700 hover:bg-amber-600"><KeyRound className="h-4 w-4" /> Require password change</ActionButton>}
+                  {editingUser.status === 'active' && <ActionButton title="Temporarily prevent this account from signing in" disabled={busyAction === `deactivate-${editingUser.id}`} onClick={() => requestConfirmation({ key: `deactivate-${editingUser.id}`, title: `Block ${editingUser.fullName}'s account?`, description: 'This temporarily prevents sign-in. The account and its household link remain in the system.', impact: 'You can reactivate this account later. Choose Remove account to archive it instead.', confirmLabel: 'Block account', requireReason: true, operation: async (reason) => { const result = await deactivateUser(editingUser.id, reason); if (result?.success) setEditingUser(null); return result; } })} className="edit-account-action w-full justify-start bg-slate-600 text-white hover:bg-slate-500"><UserX className="h-4 w-4" /> Block sign-in</ActionButton>}
+                  {editingUser.id !== currentUser?.id && <ActionButton title={!accountPermanentDeleteReady ? 'Apply database migration 011 to enable permanent account removal.' : 'Permanently delete this account.'} disabled={!accountPermanentDeleteReady || busyAction === `delete-${editingUser.id}`} onClick={() => { setRemovingUser(editingUser); setRemoveConfirmEmail(''); }} className="edit-account-action mt-auto w-full justify-start bg-red-700 hover:bg-red-600 disabled:bg-slate-200 disabled:text-slate-500"><Trash2 className="h-4 w-4" /> Remove account</ActionButton>}
+                </div>}
+              </div>
+              <div className="flex justify-end gap-3 pt-1">
+                <button type="button" onClick={() => setEditingUser(null)} className="min-h-12 min-w-28 rounded-xl border border-slate-600 bg-slate-800 px-5 py-3 text-sm font-semibold text-slate-300 hover:bg-slate-700">Cancel</button>
+                <button type="submit" disabled={(accessChanged && !roleChangeConfirmed) || busyAction === `edit-${editingUser.id}`} className="min-h-12 min-w-36 rounded-xl bg-blue-600 px-7 py-3 text-base font-bold text-white shadow-md shadow-blue-950/20 hover:bg-blue-700 disabled:bg-slate-700 disabled:text-slate-500">Save</button>
+              </div>
             </form>
           </div>
         </div>
@@ -330,7 +445,7 @@ export const UserManagement = () => {
 
       {historyUser && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl p-6 w-full max-w-2xl space-y-5 shadow-2xl relative max-h-[88vh] overflow-y-auto">
+          <div className="relative max-h-[92vh] w-full max-w-5xl space-y-6 overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl sm:p-8">
             <button type="button" onClick={() => setHistoryUser(null)} className="absolute top-5 right-5 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
             <div><h3 className="text-lg font-bold text-slate-100 flex items-center gap-2"><History className="w-5 h-5 text-violet-400" /> Account History</h3><p className="text-xs text-slate-400 mt-1">{historyUser.fullName} · {historyUser.email}</p></div>
             <div className="grid sm:grid-cols-3 gap-3 text-xs"><div className="p-3 rounded-xl bg-slate-800 border border-slate-700"><p className="text-slate-500">Created</p><p className="text-slate-200 mt-1">{formatDateTime(historyUser.createdAt)}</p></div><div className="p-3 rounded-xl bg-slate-800 border border-slate-700"><p className="text-slate-500">Approved</p><p className="text-slate-200 mt-1">{formatDateTime(historyUser.approvedAt)}</p></div><div className="p-3 rounded-xl bg-slate-800 border border-slate-700"><p className="text-slate-500">Last login</p><p className="text-slate-200 mt-1">{formatDateTime(historyUser.lastLoginAt)}</p></div></div>
@@ -348,6 +463,26 @@ export const UserManagement = () => {
             <div className="mt-4 rounded-xl border border-red-900/60 bg-red-950/30 p-3 text-sm leading-5 text-red-200"><strong>This cannot be reversed.</strong> Restoring this account will no longer be possible.</div>
             <label className="mt-5 block text-sm font-bold text-slate-300">Type <span className="text-slate-100">{anonymizingUser.email}</span> to confirm<input type="email" autoFocus value={anonymizeEmail} onChange={(event) => setAnonymizeEmail(event.target.value)} className="ui-input mt-2" placeholder="Account email" /></label>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" onClick={() => setAnonymizingUser(null)} disabled={busyAction === `anonymize-${anonymizingUser.id}`} className="ui-button border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700">Cancel</button><button type="button" disabled={anonymizeEmail.trim().toLowerCase() !== anonymizingUser.email.toLowerCase() || busyAction === `anonymize-${anonymizingUser.id}`} onClick={async () => { const result = await withBusy(`anonymize-${anonymizingUser.id}`, () => anonymizeUser(anonymizingUser.id, anonymizeEmail.trim())); if (result.success) setAnonymizingUser(null); }} className="ui-button bg-red-600 text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-500">{busyAction === `anonymize-${anonymizingUser.id}` ? 'Anonymizing…' : 'Anonymize permanently'}</button></div>
+          </section>
+        </div>
+      )}
+      {removingUser && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm">
+          <section className="w-full max-w-lg rounded-3xl border border-red-300 bg-white p-6 text-slate-900 shadow-2xl" role="alertdialog" aria-modal="true" aria-labelledby="remove-account-title">
+            <div className="flex items-start gap-4">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-100 text-red-700"><Trash2 className="h-5 w-5" /></span>
+              <div className="min-w-0"><h2 id="remove-account-title" className="text-lg font-bold text-slate-950">Permanently delete this account?</h2><p className="mt-1 text-sm leading-5 text-slate-700">This cannot be undone. The account, sign-in details, notifications, and account-specific audit history will be deleted.</p></div>
+            </div>
+            <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-950"><strong>Household records are preserved.</strong> Dues, payments, vehicles, concerns, and other association records remain, with this account’s identifying link removed.</div>
+            <form onSubmit={handlePermanentRemoval}>
+              <label className="mt-5 block text-sm font-bold text-slate-800">Type <span className="text-red-700">{removingUser.email}</span> to confirm
+                <input type="email" autoFocus autoComplete="off" required value={removeConfirmEmail} onChange={(event) => setRemoveConfirmEmail(event.target.value)} className="mt-2 block w-full rounded-xl border border-slate-400 bg-white px-4 py-3 text-base text-slate-950 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20" placeholder="Account email" />
+              </label>
+              <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" onClick={() => { setRemovingUser(null); setRemoveConfirmEmail(''); }} disabled={busyAction === `delete-${removingUser.id}`} className="min-h-11 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={removeConfirmEmail.trim().toLowerCase() !== removingUser.email.toLowerCase() || busyAction === `delete-${removingUser.id}`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{busyAction === `delete-${removingUser.id}` ? 'Deleting account…' : 'Permanently delete account'}</button>
+              </div>
+            </form>
           </section>
         </div>
       )}

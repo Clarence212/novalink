@@ -76,7 +76,7 @@ try {
             audit_log($pdo, null, 'otp.verify', 'email_verification_token', $record['token_id'], null, ['purpose' => $purpose, 'email' => $email]);
             json_response([
                 'success' => true,
-                'message' => 'Account email verified successfully. You can now sign in once the account is active.',
+                'message' => 'Account email verified. Sign-in remains unavailable until an NHAI administrator approves the account.',
                 'accountVerified' => true,
             ]);
         }

@@ -28,6 +28,8 @@ import { LegalPage } from './views/LegalPage';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { NotificationPreferences } from './views/NotificationPreferences';
 import { EmailDeliveryDashboard } from './views/EmailDeliveryDashboard';
+import { LoginSlideSettings } from './views/LoginSlideSettings';
+import { ProfileSettings } from './views/ProfileSettings';
 
 const AppContent = () => {
   const {
@@ -44,7 +46,23 @@ const AppContent = () => {
   const [activeView, setActiveView] = useState('dashboard');
   const [showNotifications, setShowNotifications] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
+
+  React.useEffect(() => {
+    if (currentUser?.role !== 'resident' || !currentUser.id) {
+      setDarkMode(false);
+      return;
+    }
+    try { setDarkMode(window.localStorage.getItem(`novalink-dark-mode:${currentUser.id}`) === 'true'); } catch { setDarkMode(false); }
+  }, [currentUser?.id, currentUser?.role]);
+
+  const updateResidentDarkMode = (enabled) => {
+    setDarkMode(Boolean(enabled));
+    if (currentUser?.role === 'resident' && currentUser.id) {
+      try { window.localStorage.setItem(`novalink-dark-mode:${currentUser.id}`, String(Boolean(enabled))); } catch { /* storage can be disabled by browser policy */ }
+    }
+  };
 
   if (isBootstrapping) {
     return (
@@ -77,7 +95,7 @@ const AppContent = () => {
       if (result.success) setPasswordForm({ current: '', next: '', confirm: '' });
     };
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 text-slate-100">
+      <div className="auth-portal min-h-screen bg-slate-950 flex items-center justify-center p-4 text-slate-100">
         <Toast />
         <form onSubmit={handleRequiredPasswordChange} className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-7 space-y-4 shadow-2xl">
           <div>
@@ -103,11 +121,23 @@ const AppContent = () => {
     );
   }
 
+  if (isGuestMode) {
+    return (
+      <div className="min-h-screen bg-[#e8e6dd]">
+        <a href="#guest-main" className="skip-link">Skip to reservation form</a>
+        <Toast />
+        <AppErrorBoundary resetKey="guest" onReturnToDashboard={() => setIsGuestMode(false)}>
+          <GuestModeView />
+        </AppErrorBoundary>
+      </div>
+    );
+  }
+
   
   const allowedViews = {
-    admin: new Set(['dashboard', 'homeowners', 'user-management', 'visitor-management', 'announcements', 'reservations', 'dues', 'dues-charts', 'reports', 'concerns', 'vehicles', 'stickers', 'email-log', 'notification-preferences']),
+    admin: new Set(['dashboard', 'homeowners', 'user-management', 'visitor-management', 'announcements', 'login-slideshow', 'reservations', 'dues', 'dues-charts', 'reports', 'concerns', 'vehicles', 'stickers', 'email-log', 'notification-preferences']),
     security: new Set(['dashboard', 'visitor-management', 'announcements', 'notification-preferences']),
-    resident: new Set(['dashboard', 'announcements', 'visitor-management', 'reservations', 'dues', 'concerns', 'vehicles', 'stickers', 'notification-preferences']),
+    resident: new Set(['dashboard', 'announcements', 'visitor-management', 'reservations', 'dues', 'concerns', 'vehicles', 'stickers', 'settings', 'notification-preferences']),
   };
 
   const handleSetView = (view) => {
@@ -124,24 +154,26 @@ const AppContent = () => {
   };
 
   
+  const portalContent = (content) => <div className={darkMode ? 'portal-dark-theme' : 'portal-light-theme'}>{content}</div>;
+
   const renderView = () => {
     if (isGuestMode) return <GuestModeView />;
-    if (isLoadingData) return <DashboardSkeleton />;
+    if (isLoadingData) return portalContent(<DashboardSkeleton />);
 
     const role = currentUser?.role;
     if (!allowedViews[role]?.has(activeView)) {
-      return role === 'admin'
+      return portalContent(role === 'admin'
         ? <AdminDashboard setActiveView={handleSetView} />
         : role === 'security'
           ? <GuardDashboard setActiveView={handleSetView} />
-          : <ResidentDashboard setActiveView={handleSetView} />;
+          : <ResidentDashboard setActiveView={handleSetView} />);
     }
 
     
     if (activeView === 'dashboard') {
-      if (role === 'admin') return <AdminDashboard setActiveView={handleSetView} />;
-      if (role === 'security') return <GuardDashboard setActiveView={handleSetView} />;
-      return <ResidentDashboard setActiveView={handleSetView} />;
+      if (role === 'admin') return portalContent(<AdminDashboard setActiveView={handleSetView} />);
+      if (role === 'security') return portalContent(<GuardDashboard setActiveView={handleSetView} />);
+      return portalContent(<ResidentDashboard setActiveView={handleSetView} />);
     }
 
     const viewMap = {
@@ -149,6 +181,7 @@ const AppContent = () => {
       'user-management': <UserManagement />,
       'visitor-management': <VisitorManagement />,
       'announcements': <AnnouncementsView />,
+      'login-slideshow': <LoginSlideSettings />,
       'reservations': <FacilityReservations />,
       'dues': <DuesManagement />,
       'dues-charts': <DuesSummaryCharts />,
@@ -158,13 +191,17 @@ const AppContent = () => {
       'stickers': <StickerRenewals />,
       'email-log': <EmailDeliveryDashboard />,
       'notification-preferences': <NotificationPreferences />,
+      settings: <ProfileSettings />,
     };
 
-    return viewMap[activeView] || (role === 'admin' ? <AdminDashboard setActiveView={handleSetView} /> : <ResidentDashboard setActiveView={handleSetView} />);
+    const activeContent = viewMap[activeView] || (role === 'admin' ? <AdminDashboard setActiveView={handleSetView} /> : <ResidentDashboard setActiveView={handleSetView} />);
+    return ['admin', 'resident', 'security'].includes(role)
+      ? portalContent(activeContent)
+      : activeContent;
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col text-slate-100">
+    <div className={`novalink-app-shell flex h-dvh flex-col overflow-hidden bg-slate-950 text-slate-100 ${darkMode ? 'portal-dark-theme' : ''}`}>
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <Toast />
       {showNotifications && <NotificationCenter onClose={() => setShowNotifications(false)} onOpenPreferences={() => { setShowNotifications(false); handleSetView('notification-preferences'); }} />}
@@ -172,10 +209,13 @@ const AppContent = () => {
       <Navbar
         onSignOut={handleSignOut}
         onOpenNotifications={() => setShowNotifications(true)}
+        onOpenSettings={() => handleSetView('settings')}
+        darkMode={darkMode}
+        onDarkModeChange={updateResidentDarkMode}
         toggleSidebar={() => setSidebarOpen(open => !open)}
       />
 
-      <div className="flex flex-1 overflow-hidden" style={{ height: 'calc(100vh - 53px)' }}>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {sidebarOpen && <button aria-label="Close navigation" onClick={() => setSidebarOpen(false)} className="fixed inset-0 z-40 bg-slate-950/70 lg:hidden" />}
         <Sidebar activeView={activeView} setActiveView={handleSetView} isOpen={sidebarOpen} />
         <main id="main-content" tabIndex="-1" className="flex-1 overflow-y-auto bg-slate-950 focus:outline-none">

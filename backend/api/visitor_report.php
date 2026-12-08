@@ -44,9 +44,12 @@ try {
         ? ' LEFT JOIN visitor_passes vp ON vp.visitor_log_id = v.visitor_log_id
             LEFT JOIN homeowners h ON h.homeowner_id = vp.homeowner_id'
         : '';
+    $idColumns = visitor_id_scanning_available($pdo)
+        ? 'v.identity_document_type, v.identity_document_number, v.identity_address'
+        : 'NULL AS identity_document_type, NULL AS identity_document_number, NULL AS identity_address';
     $statement = $pdo->prepare(
         "SELECT v.visitor_name, v.contact_number, v.purpose, v.destination_address,
-                v.vehicle_plate, v.entry_time, v.exit_time,
+                v.vehicle_plate, {$idColumns}, v.entry_time, v.exit_time,
                 CASE WHEN v.exit_time IS NULL THEN NULL
                      ELSE TIMESTAMPDIFF(MINUTE, v.entry_time, v.exit_time) END AS duration_minutes,
                 {$passColumns}
@@ -66,13 +69,15 @@ try {
     fwrite($output, "\xEF\xBB\xBF");
     fputcsv($output, [
         'Visitor', 'Contact Number', 'Purpose', 'Destination', 'Vehicle Plate',
+        'ID Type', 'ID Number', 'ID Address',
         'Entry Time (Asia/Manila)', 'Exit Time (Asia/Manila)', 'Status',
         'Duration (minutes)', 'Entry Source', 'Resident Host',
     ]);
     foreach ($statement->fetchAll() as $row) {
         fputcsv($output, array_map('visitor_report_csv_safe', [
             $row['visitor_name'], $row['contact_number'], $row['purpose'], $row['destination_address'],
-            $row['vehicle_plate'], manila_time($row['entry_time']), manila_time($row['exit_time']),
+            $row['vehicle_plate'], $row['identity_document_type'], $row['identity_document_number'],
+            $row['identity_address'], manila_time($row['entry_time']), manila_time($row['exit_time']),
             $row['exit_time'] ? 'Exited' : 'On-site', $row['duration_minutes'],
             $row['entry_source'], $row['host_name'],
         ]));

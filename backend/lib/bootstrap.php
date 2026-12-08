@@ -88,7 +88,7 @@ function configure_http_headers(): void
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: no-referrer');
-    header("Permissions-Policy: camera=(), microphone=(), geolocation=()");
+    header("Permissions-Policy: camera=(self), microphone=(), geolocation=()");
     header('X-Request-ID: ' . request_id());
 
     $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
@@ -294,10 +294,16 @@ function session_user(PDO $pdo): ?array
         return null;
     }
 
+    $profileImageSelect = database_has_columns($pdo, 'users', ['profile_image_path'])
+        ? 'u.profile_image_path'
+        : 'NULL';
     $statement = $pdo->prepare(
         "SELECT u.user_id AS id, r.role_name AS role, u.full_name AS fullName,
-                u.email, u.account_status AS status, u.email_verified AS emailVerified,
+                u.email, u.requested_address AS requestedAddress,
+                u.residency_type AS residencyType,
+                u.account_status AS status, u.email_verified AS emailVerified,
                 u.force_password_change AS forcePasswordChange,
+                {$profileImageSelect} AS profileImageStored,
                 h.homeowner_id AS homeownerId
          FROM users u
          JOIN roles r ON r.role_id = u.role_id
@@ -313,6 +319,11 @@ function session_user(PDO $pdo): ?array
     }
     $user['emailVerified'] = (bool) $user['emailVerified'];
     $user['forcePasswordChange'] = (bool) $user['forcePasswordChange'];
+    $profileImageStored = $user['profileImageStored'] ?? null;
+    unset($user['profileImageStored']);
+    $user['profileImagePath'] = $profileImageStored
+        ? '/backend/api/files.php?profile=1&v=' . rawurlencode(substr(hash('sha256', (string) $profileImageStored), 0, 12))
+        : null;
     return $user;
 }
 

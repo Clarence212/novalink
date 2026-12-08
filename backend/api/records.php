@@ -8,9 +8,11 @@ require_once __DIR__ . '/../services/EmailService.php';
 function homeowner_for_user(PDO $pdo, string $userId): array
 {
     $statement = $pdo->prepare(
-        "SELECT h.homeowner_id AS id, h.owner_name AS ownerName, h.email
+        "SELECT h.homeowner_id AS id, h.owner_name AS ownerName, h.email,
+                u.residency_type AS residencyType
          FROM homeowner_user_links hul
          JOIN homeowners h ON h.homeowner_id = hul.homeowner_id
+         JOIN users u ON u.user_id = hul.user_id
          WHERE hul.user_id = ? AND h.record_status = 'active' LIMIT 1"
     );
     $statement->execute([$userId]);
@@ -187,6 +189,39 @@ function store_payment_proof(): array
     ];
 }
 
+function store_reservation_refund_proof(): array
+{
+    if (!isset($_FILES['refundProof']) || (int) ($_FILES['refundProof']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        json_response(['error' => 'Upload a screenshot of the completed refund.'], 422);
+    }
+    $file = $_FILES['refundProof'];
+    if ((int) ($file['size'] ?? 0) <= 0 || (int) $file['size'] > 5_242_880) {
+        json_response(['error' => 'Refund proof must be no larger than 5 MB.'], 422);
+    }
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = (string) $finfo->file((string) $file['tmp_name']);
+    $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+    if (!isset($extensions[$mime])) {
+        json_response(['error' => 'Refund proof must be a JPEG, PNG, or WebP image.'], 422);
+    }
+    $storage = __DIR__ . '/../storage/reservation-refunds';
+    if (!is_dir($storage) && !mkdir($storage, 0750, true) && !is_dir($storage)) {
+        throw new RuntimeException('Refund-proof storage is unavailable.');
+    }
+    $storedName = bin2hex(random_bytes(24)) . '.' . $extensions[$mime];
+    $target = $storage . '/' . $storedName;
+    if (!move_uploaded_file((string) $file['tmp_name'], $target)) {
+        throw new RuntimeException('Refund proof could not be stored.');
+    }
+    return [
+        'storedName' => $storedName,
+        'originalName' => basename((string) $file['name']),
+        'mime' => $mime,
+        'size' => (int) $file['size'],
+        'target' => $target,
+    ];
+}
+
 function allocate_payment_credit(PDO $pdo, string $paymentId, string $homeownerId, int $creditCents): array
 {
     $dues = $pdo->prepare(
@@ -244,7 +279,101 @@ try {
     $resource = (string) ($input['resource'] ?? '');
     $action = (string) ($input['action'] ?? '');
 
+    if ($resource === 'login-slides') {
+        $actor = require_auth($pdo, ['admin']);
+        if ($action === 'add') {
+            $existing = $pdo->query(
+                "SELECT setting_value FROM system_settings WHERE LEFT(setting_key, 12) = 'login_slide_'"
+            )->fetchAll(PDO::FETCH_COLUMN);
+            if (count($existing) >= 8) {
+                json_response(['error' => 'The login slideshow can contain up to 8 images. Remove an image before adding another.'], 409);
+            }
+            $file = $_FILES['image'] ?? null;
+            if (!$file || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (int) ($file['size'] ?? 0) <= 0) {
+                json_response(['error' => 'Choose an image to add to the login slideshow.'], 422);
+            }
+            if ((int) $file['size'] > 5_242_880) {
+                json_response(['error' => 'Login slideshow images must be no larger than 5 MB.'], 422);
+            }
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file((string) $file['tmp_name']);
+            $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+            if (!isset($extensions[$mime]) || !is_uploaded_file((string) $file['tmp_name'])) {
+                json_response(['error' => 'Choose a JPEG, PNG, or WebP image.'], 422);
+            }
+            $storage = __DIR__ . '/../storage/login-slides';
+            if (!is_dir($storage) && !mkdir($storage, 0750, true) && !is_dir($storage)) {
+                throw new RuntimeException('Login slideshow storage is unavailable.');
+            }
+            $id = uuid_v4();
+            $storedName = bin2hex(random_bytes(24)) . '.' . $extensions[$mime];
+            $target = $storage . '/' . $storedName;
+            if (!move_uploaded_file((string) $file['tmp_name'], $target)) {
+                throw new RuntimeException('The slideshow image could not be stored.');
+            }
+            $sortOrder = 0;
+            foreach ($existing as $settingValue) {
+                $sortOrder = max($sortOrder, (int) explode('|', (string) $settingValue, 2)[0]);
+            }
+            $settingKey = 'login_slide_' . $id;
+            try {
+                $insert = $pdo->prepare(
+                    'INSERT INTO system_settings (setting_key, setting_value, updated_by_user_id) VALUES (?, ?, ?)'
+                );
+                $insert->execute([$settingKey, ($sortOrder + 1) . '|' . $storedName, $actor['id']]);
+                audit_log($pdo, $actor['id'], 'login_slide.upload', 'login_slide', $id, null, ['mimeType' => $mime, 'size' => (int) $file['size']]);
+            } catch (Throwable $error) {
+                @unlink($target);
+                throw $error;
+            }
+            json_response(['success' => true, 'id' => $id], 201);
+        }
+        if ($action === 'remove') {
+            $id = required_string($input, 'id', 36, 'Slideshow image ID');
+            if (!preg_match('/^[0-9a-f-]{36}$/i', $id)) {
+                json_response(['error' => 'Invalid slideshow image ID.'], 422);
+            }
+            $settingKey = 'login_slide_' . $id;
+            $select = $pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1');
+            $select->execute([$settingKey]);
+            $settingValue = $select->fetchColumn();
+            if ($settingValue === false) {
+                json_response(['error' => 'Slideshow image not found.'], 404);
+            }
+            $delete = $pdo->prepare('DELETE FROM system_settings WHERE setting_key = ?');
+            $delete->execute([$settingKey]);
+            audit_log($pdo, $actor['id'], 'login_slide.remove', 'login_slide', $id, ['stored' => true], null);
+            [, $storedName] = array_pad(explode('|', (string) $settingValue, 2), 2, '');
+            $base = realpath(__DIR__ . '/../storage/login-slides');
+            $path = $base && $storedName !== '' ? realpath($base . DIRECTORY_SEPARATOR . basename($storedName)) : false;
+            if ($base && $path && str_starts_with($path, $base . DIRECTORY_SEPARATOR) && is_file($path)) {
+                @unlink($path);
+            }
+            json_response(['success' => true]);
+        }
+        json_response(['error' => 'Invalid login slideshow action.'], 400);
+    }
+
     if ($resource === 'users') {
+        if ($action === 'request-address') {
+            $actor = require_auth($pdo, ['resident']);
+            $address = required_string($input, 'requestedAddress', 190, 'Household address');
+            $linkedHousehold = fetch_row(
+                $pdo,
+                "SELECT h.homeowner_id FROM homeowner_user_links hul
+                 JOIN homeowners h ON h.homeowner_id = hul.homeowner_id
+                 WHERE hul.user_id = ? AND h.record_status = 'active' LIMIT 1",
+                [$actor['id']]
+            );
+            if ($linkedHousehold) {
+                json_response(['error' => 'Your account is already linked to a household. Contact NHAI if the address needs correcting.'], 409);
+            }
+            $before = fetch_row($pdo, 'SELECT requested_address AS requestedAddress FROM users WHERE user_id = ?', [$actor['id']]);
+            $update = $pdo->prepare('UPDATE users SET requested_address = ? WHERE user_id = ?');
+            $update->execute([$address, $actor['id']]);
+            audit_log($pdo, $actor['id'], 'user.address_request', 'user', $actor['id'], $before, ['requestedAddress' => $address]);
+            json_response(['success' => true]);
+        }
+
         $actor = require_auth($pdo, ['admin']);
 
         if ($action === 'create') {
@@ -270,6 +399,24 @@ try {
                 );
                 $insert->execute([$id, $roleMap[$role], $fullName, $email, password_hash($password, PASSWORD_DEFAULT), $actor['id']]);
                 if ($role === 'resident' && $homeownerId) {
+                    $lockedHomeowner = fetch_row(
+                        $pdo,
+                        "SELECT homeowner_id FROM homeowners WHERE homeowner_id = ? AND record_status = 'active' LIMIT 1 FOR UPDATE",
+                        [$homeownerId]
+                    );
+                    if (!$lockedHomeowner) {
+                        throw new RuntimeException('The selected homeowner record is unavailable.');
+                    }
+                    $linkedCount = fetch_row(
+                        $pdo,
+                        "SELECT COUNT(*) AS accountCount FROM homeowner_user_links hul
+                         JOIN users linked_user ON linked_user.user_id = hul.user_id
+                         WHERE hul.homeowner_id = ? AND linked_user.account_status IN ('pending', 'active', 'inactive')",
+                        [$homeownerId]
+                    );
+                    if ((int) ($linkedCount['accountCount'] ?? 0) >= 2) {
+                        throw new RuntimeException('This household already has the maximum of two resident accounts.');
+                    }
                     $link = $pdo->prepare(
                         "INSERT INTO homeowner_user_links (homeowner_id, user_id, linked_by_user_id)
                          SELECT homeowner_id, ?, ? FROM homeowners
@@ -312,7 +459,10 @@ try {
                 $before = fetch_row(
                     $pdo,
                     "SELECT u.user_id AS id, u.email, u.full_name AS fullName,
-                            u.account_status AS status, r.role_name AS role
+                            u.account_status AS status, u.email_verified AS emailVerified,
+                            u.requested_address AS requestedAddress, u.residency_type AS residencyType,
+                            u.requested_owner_name AS requestedOwnerName,
+                            u.requested_owner_email AS requestedOwnerEmail, r.role_name AS role
                      FROM users u JOIN roles r ON r.role_id = u.role_id
                      WHERE u.user_id = ? LIMIT 1 FOR UPDATE",
                     [$id]
@@ -321,6 +471,7 @@ try {
                     $pdo->rollBack();
                     json_response(['error' => 'User not found.'], 404);
                 }
+                $existingHouseholdLink = null;
                 if ($status === 'active' && $before['role'] === 'resident') {
                     $homeownerLink = fetch_row(
                         $pdo,
@@ -329,6 +480,92 @@ try {
                          WHERE hul.user_id = ? LIMIT 1",
                         [$id]
                     );
+                    $existingHouseholdLink = $homeownerLink['homeowner_id'] ?? null;
+                }
+                $approvedHouseholdId = null;
+                if ($status === 'active' && $before['role'] === 'resident'
+                    && $before['status'] === 'pending' && $before['requestedAddress']
+                    && !$existingHouseholdLink) {
+                    if (!(bool) $before['emailVerified']) {
+                        $pdo->rollBack();
+                        json_response(['error' => 'Verify the resident email before approving the registration.'], 422);
+                    }
+                    $createHousehold = filter_var($input['createHousehold'] ?? false, FILTER_VALIDATE_BOOLEAN);
+                    if ($createHousehold) {
+                        if ($before['residencyType'] !== 'homeowner') {
+                            $pdo->rollBack();
+                            json_response(['error' => 'A renter must be linked to an existing homeowner record.'], 422);
+                        }
+                        $blockLot = required_string($input, 'newHouseholdBlockLot', 100, 'Block and lot');
+                        $street = required_string($input, 'newHouseholdStreet', 120, 'Street');
+                        $contactNumber = optional_string($input, 'newHouseholdContactNumber', 30) ?? '';
+                        $duplicateHousehold = fetch_row(
+                            $pdo,
+                            "SELECT homeowner_id FROM homeowners
+                             WHERE record_status = 'active'
+                               AND LOWER(TRIM(block_lot)) = LOWER(TRIM(?))
+                               AND LOWER(TRIM(street)) = LOWER(TRIM(?))
+                             LIMIT 1 FOR UPDATE",
+                            [$blockLot, $street]
+                        );
+                        if ($duplicateHousehold) {
+                            $pdo->rollBack();
+                            json_response(['error' => 'A homeowner record already exists at that block, lot, and street. Select the existing record instead.'], 409);
+                        }
+                        $approvedHouseholdId = uuid_v4();
+                        $pdo->prepare(
+                            'INSERT INTO homeowners
+                             (homeowner_id, owner_name, block_lot, street, contact_number, email)
+                             VALUES (?, ?, ?, ?, ?, ?)'
+                        )->execute([
+                            $approvedHouseholdId, $before['fullName'], $blockLot, $street,
+                            $contactNumber, $before['email'],
+                        ]);
+                        $homeowner = [
+                            'id' => $approvedHouseholdId,
+                            'ownerName' => $before['fullName'],
+                            'email' => $before['email'],
+                        ];
+                    } else {
+                        $approvedHouseholdId = required_string($input, 'homeownerId', 36, 'Household record');
+                        $homeowner = fetch_row(
+                            $pdo,
+                            "SELECT homeowner_id AS id, owner_name AS ownerName, email
+                             FROM homeowners WHERE homeowner_id = ? AND record_status = 'active'
+                             LIMIT 1 FOR UPDATE",
+                            [$approvedHouseholdId]
+                        );
+                    }
+                    if (!$homeowner) {
+                        $pdo->rollBack();
+                        json_response(['error' => 'Select an active household record before approving this resident.'], 422);
+                    }
+                    if ($before['residencyType'] === 'renter') {
+                        $ownerNameMatches = mb_strtolower(trim((string) $before['requestedOwnerName']), 'UTF-8')
+                            === mb_strtolower(trim((string) $homeowner['ownerName']), 'UTF-8');
+                        $ownerEmailMatches = strcasecmp((string) $before['requestedOwnerEmail'], (string) $homeowner['email']) === 0;
+                        if (!$ownerNameMatches || !$ownerEmailMatches) {
+                            $pdo->rollBack();
+                            json_response(['error' => 'The renter’s supplied homeowner name and email do not match the selected household record. Verify the details or choose the correct record.'], 422);
+                        }
+                    }
+                    $linkedCount = fetch_row(
+                        $pdo,
+                        "SELECT COUNT(*) AS accountCount
+                         FROM homeowner_user_links hul
+                         JOIN users linked_user ON linked_user.user_id = hul.user_id
+                         WHERE hul.homeowner_id = ? AND hul.user_id <> ?
+                           AND linked_user.account_status IN ('pending', 'active', 'inactive')",
+                        [$approvedHouseholdId, $id]
+                    );
+                    if ((int) ($linkedCount['accountCount'] ?? 0) >= 2) {
+                        $pdo->rollBack();
+                        json_response(['error' => 'This household already has two resident accounts. Remove or unlink an account before approving another.'], 409);
+                    }
+                    $link = $pdo->prepare(
+                        'INSERT INTO homeowner_user_links (homeowner_id, user_id, linked_by_user_id) VALUES (?, ?, ?)'
+                    );
+                    $link->execute([$approvedHouseholdId, $id, $actor['id']]);
                 }
                 if ($before['role'] === 'admin' && $before['status'] === 'active' && $status !== 'active') {
                     $activeAdmins = $pdo->query(
@@ -371,13 +608,82 @@ try {
                 }
                 throw $error;
             }
-            audit_log($pdo, $actor['id'], 'user.status', 'user', $id, $before, ['status' => $status, 'reason' => $reason]);
+            audit_log($pdo, $actor['id'], 'user.status', 'user', $id, $before, [
+                'status' => $status,
+                'reason' => $reason,
+                'homeownerId' => $approvedHouseholdId,
+            ]);
+            if ($status === 'active' && $approvedHouseholdId) {
+                audit_log($pdo, $actor['id'], 'user.homeowner_linked', 'user', $id, null, [
+                    'homeownerId' => $approvedHouseholdId,
+                ]);
+            }
             $mailSent = safe_notification(
                 $pdo, $before['email'], $before['fullName'], 'NovaLink account status updated',
-                "Your NovaLink account status is now {$status}." . ($reason ? " Reason: {$reason}" : '') . ' Contact the NHAI office if you have questions.',
+                $approvedHouseholdId
+                    ? 'Your email and household address were reviewed and your NovaLink resident account is approved. You can now sign in and use resident services.'
+                    : "Your NovaLink account status is now {$status}." . ($reason ? " Reason: {$reason}" : '') . ' Contact the NHAI office if you have questions.',
                 'account_status'
             );
             json_response(['success' => true, 'emailDelivered' => $mailSent]);
+        }
+
+        if ($action === 'delete') {
+            if (!permanent_account_deletion_available($pdo)) {
+                json_response(['error' => 'Permanent account removal requires database migration 011. Apply backend/migrations/011_permanent_account_removal.sql first.'], 409);
+            }
+            $id = required_string($input, 'id', 36, 'User ID');
+            $confirmEmail = normalize_email($input['confirmEmail'] ?? '');
+            if ($id === $actor['id']) {
+                json_response(['error' => 'You cannot permanently remove your own administrator account.'], 422);
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $target = fetch_row(
+                    $pdo,
+                    "SELECT u.user_id AS id, u.email, u.account_status AS status, r.role_name AS role
+                     FROM users u JOIN roles r ON r.role_id = u.role_id
+                     WHERE u.user_id = ? LIMIT 1 FOR UPDATE",
+                    [$id]
+                );
+                if (!$target) {
+                    $pdo->rollBack();
+                    json_response(['error' => 'Account not found.'], 404);
+                }
+                if (!hash_equals(strtolower((string) $target['email']), $confirmEmail)) {
+                    $pdo->rollBack();
+                    json_response(['error' => 'Enter the account email exactly to confirm permanent removal.'], 422);
+                }
+                if ($target['role'] === 'admin' && $target['status'] === 'active') {
+                    $activeAdmins = $pdo->query(
+                        "SELECT u.user_id FROM users u JOIN roles r ON r.role_id = u.role_id
+                         WHERE r.role_name = 'admin' AND u.account_status = 'active' FOR UPDATE"
+                    )->fetchAll();
+                    if (count($activeAdmins) <= 1) {
+                        $pdo->rollBack();
+                        json_response(['error' => 'The last active administrator account cannot be removed.'], 422);
+                    }
+                }
+
+                $pdo->prepare('DELETE FROM notifications WHERE recipient_user_id = ? OR recipient_email = ?')->execute([$id, $target['email']]);
+                $pdo->prepare('DELETE FROM email_verification_tokens WHERE email = ?')->execute([$target['email']]);
+                $pdo->prepare('DELETE FROM audit_logs WHERE (entity_type = \'user\' AND entity_id = ?) OR actor_user_id = ?')->execute([$id, $id]);
+                $loginAction = 'login:' . substr(hash('sha256', (string) $target['email']), 0, 32);
+                $pdo->prepare('DELETE FROM rate_limits WHERE action_name = ?')->execute([$loginAction]);
+                $delete = $pdo->prepare('DELETE FROM users WHERE user_id = ?');
+                $delete->execute([$id]);
+                if ($delete->rowCount() !== 1) {
+                    throw new RuntimeException('The account could not be removed.');
+                }
+                $pdo->commit();
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                throw $error;
+            }
+
+            audit_log($pdo, $actor['id'], 'user.permanent_delete', 'account_purge', null, null, ['accountRemoved' => true]);
+            json_response(['success' => true]);
         }
 
         if ($action === 'anonymize') {
@@ -471,6 +777,7 @@ try {
                     $pdo,
                     "SELECT u.user_id AS id, u.full_name AS fullName, u.email,
                             u.role_id AS roleId, r.role_name AS role, u.account_status AS status,
+                            u.requested_address AS requestedAddress,
                             h.homeowner_id AS homeownerId
                      FROM users u JOIN roles r ON r.role_id = u.role_id
                      LEFT JOIN homeowner_user_links hul ON hul.user_id = u.user_id
@@ -489,6 +796,11 @@ try {
                 }
                 $homeownerChanged = $role === 'resident'
                     && (string) ($before['homeownerId'] ?? '') !== (string) $homeownerId;
+                if ($before['status'] === 'pending' && $before['role'] === 'resident'
+                    && $before['requestedAddress'] && $homeownerChanged) {
+                    $pdo->rollBack();
+                    json_response(['error' => 'Review and link this registration from the resident approval action so the address, household, and account are approved together.'], 409);
+                }
                 if ($homeownerChanged && !$confirmAccessChange) {
                     $pdo->rollBack();
                     json_response(['error' => 'Confirm the homeowner-link change explicitly before saving.'], 422);
@@ -519,6 +831,23 @@ try {
                 $update->execute([$fullName, $email, $roleMap[$role], $emailChanged ? 1 : 0, $emailChanged ? 1 : 0, $id]);
                 $pdo->prepare('DELETE FROM homeowner_user_links WHERE user_id = ?')->execute([$id]);
                 if ($role === 'resident' && $homeownerId) {
+                    $lockedHomeowner = fetch_row(
+                        $pdo,
+                        "SELECT homeowner_id FROM homeowners WHERE homeowner_id = ? AND record_status = 'active' LIMIT 1 FOR UPDATE",
+                        [$homeownerId]
+                    );
+                    if (!$lockedHomeowner) throw new RuntimeException('The selected homeowner record is unavailable.');
+                    $linkedCount = fetch_row(
+                        $pdo,
+                        "SELECT COUNT(*) AS accountCount FROM homeowner_user_links hul
+                         JOIN users linked_user ON linked_user.user_id = hul.user_id
+                         WHERE hul.homeowner_id = ? AND hul.user_id <> ?
+                           AND linked_user.account_status IN ('pending', 'active', 'inactive')",
+                        [$homeownerId, $id]
+                    );
+                    if ((int) ($linkedCount['accountCount'] ?? 0) >= 2) {
+                        throw new RuntimeException('This household already has the maximum of two resident accounts.');
+                    }
                     $link = $pdo->prepare(
                         "INSERT INTO homeowner_user_links (homeowner_id, user_id, linked_by_user_id)
                          SELECT homeowner_id, ?, ? FROM homeowners
@@ -826,7 +1155,62 @@ try {
     }
 
     if ($resource === 'visitors') {
-        $actor = require_auth($pdo, ['admin', 'security']);
+        $actor = require_auth($pdo, ['security']);
+        if ($action === 'scan-id') {
+            $visitorName = required_string($input, 'visitorName', 120, 'Visitor name');
+            $documentType = required_string($input, 'identityDocumentType', 40, 'ID type');
+            $documentNumber = strtoupper(required_string($input, 'identityDocumentNumber', 80, 'ID number'));
+            $identityAddress = optional_string($input, 'identityAddress', 190);
+            $contactNumber = optional_string($input, 'contactNumber', 30);
+            $purpose = optional_string($input, 'purpose', 120);
+            $destination = optional_string($input, 'destinationAddress', 190);
+            $plate = optional_string($input, 'vehiclePlate', 30);
+            $pdo->beginTransaction();
+            try {
+                $entry = fetch_row(
+                    $pdo,
+                    'SELECT visitor_log_id, visitor_name FROM visitor_logs
+                     WHERE identity_document_number = ? AND exit_time IS NULL
+                     ORDER BY entry_time DESC LIMIT 1 FOR UPDATE',
+                    [$documentNumber]
+                );
+                if ($entry) {
+                    $pdo->prepare(
+                        'UPDATE visitor_logs SET exit_time = UTC_TIMESTAMP(), updated_by_user_id = ? WHERE visitor_log_id = ?'
+                    )->execute([$actor['id'], $entry['visitor_log_id']]);
+                    required_audit_log(
+                        $pdo, $actor['id'], 'visitor.id_checkout', 'visitor_log', $entry['visitor_log_id'],
+                        ['exitTime' => null], ['identityDocumentType' => $documentType]
+                    );
+                    $pdo->commit();
+                    json_response(['success' => true, 'direction' => 'exit', 'visitorName' => $entry['visitor_name']]);
+                }
+
+                $id = uuid_v4();
+                $insert = $pdo->prepare(
+                    'INSERT INTO visitor_logs
+                     (visitor_log_id, visitor_name, contact_number, purpose, destination_address,
+                      vehicle_plate, identity_document_type, identity_document_number, identity_address,
+                      recorded_by_user_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                );
+                $insert->execute([
+                    $id, $visitorName, $contactNumber, $purpose, $destination, $plate,
+                    $documentType, $documentNumber, $identityAddress, $actor['id'],
+                ]);
+                required_audit_log(
+                    $pdo, $actor['id'], 'visitor.id_checkin', 'visitor_log', $id, null,
+                    ['visitorName' => $visitorName, 'identityDocumentType' => $documentType]
+                );
+                $pdo->commit();
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
+            }
+            json_response(['success' => true, 'direction' => 'entry', 'visitorName' => $visitorName], 201);
+        }
         if ($action === 'create') {
             $id = uuid_v4();
             $visitorName = required_string($input, 'visitorName', 120, 'Visitor name');
@@ -945,8 +1329,10 @@ try {
                 $pass = fetch_row(
                     $pdo,
                     "SELECT visitor_pass_id, pass_code, pass_status FROM visitor_passes
-                     WHERE visitor_pass_id = ? AND homeowner_id = ? AND pass_status = 'active' FOR UPDATE",
-                    [$id, $homeowner['id']]
+                     WHERE visitor_pass_id = ? AND homeowner_id = ?
+                       AND (created_by_user_id = ? OR (? = 'homeowner' AND created_by_user_id IS NULL))
+                       AND pass_status = 'active' FOR UPDATE",
+                    [$id, $homeowner['id'], $actor['id'], $homeowner['residencyType']]
                 );
                 if (!$pass) {
                     $pdo->rollBack();
@@ -954,8 +1340,9 @@ try {
                 }
                 $pdo->prepare(
                     "UPDATE visitor_passes SET pass_status = 'cancelled', cancelled_at = UTC_TIMESTAMP()
-                     WHERE visitor_pass_id = ?"
-                )->execute([$id]);
+                     WHERE visitor_pass_id = ?
+                       AND (created_by_user_id = ? OR (? = 'homeowner' AND created_by_user_id IS NULL))"
+                )->execute([$id, $actor['id'], $homeowner['residencyType']]);
                 required_audit_log(
                     $pdo, $actor['id'], 'visitor_pass.cancel', 'visitor_pass', $id,
                     ['status' => 'active'], ['status' => 'cancelled']
@@ -971,7 +1358,7 @@ try {
         }
 
         if ($action === 'lookup') {
-            $actor = require_auth($pdo, ['admin', 'security']);
+            $actor = require_auth($pdo, ['security']);
             $code = required_visitor_pass_code($input);
             enforce_rate_limit($pdo, 'visitor-pass-lookup', $actor['id'], 60, 60, 60);
             $pass = fetch_row(
@@ -993,8 +1380,82 @@ try {
             json_response(['success' => true, 'pass' => $pass]);
         }
 
+        if ($action === 'scan') {
+            $actor = require_auth($pdo, ['security']);
+            $code = required_visitor_pass_code($input);
+            enforce_rate_limit($pdo, 'visitor-pass-scan', $actor['id'], 60, 60, 60);
+            $pdo->beginTransaction();
+            try {
+                $pass = fetch_row(
+                    $pdo,
+                    "SELECT vp.*, h.owner_name, h.block_lot, h.street
+                     FROM visitor_passes vp
+                     JOIN homeowners h ON h.homeowner_id = vp.homeowner_id AND h.record_status = 'active'
+                     WHERE vp.pass_code = ? AND vp.pass_status IN ('active', 'used')
+                       AND vp.visit_date = DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR))
+                     FOR UPDATE",
+                    [$code]
+                );
+                if (!$pass) {
+                    $pdo->rollBack();
+                    json_response(['error' => 'This pass is invalid, cancelled, or expired.'], 404);
+                }
+
+                if ($pass['pass_status'] === 'active') {
+                    $logId = uuid_v4();
+                    $destination = trim($pass['block_lot'] . ', ' . $pass['street']) . ' — ' . $pass['owner_name'];
+                    $insert = $pdo->prepare(
+                        'INSERT INTO visitor_logs
+                         (visitor_log_id, visitor_name, contact_number, purpose, destination_address,
+                          vehicle_plate, recorded_by_user_id)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    );
+                    $insert->execute([
+                        $logId, $pass['visitor_name'], $pass['contact_number'], $pass['purpose'],
+                        $destination, $pass['vehicle_plate'], $actor['id'],
+                    ]);
+                    $pdo->prepare(
+                        "UPDATE visitor_passes SET pass_status = 'used', visitor_log_id = ?,
+                         redeemed_by_user_id = ?, redeemed_at = UTC_TIMESTAMP() WHERE visitor_pass_id = ?"
+                    )->execute([$logId, $actor['id'], $pass['visitor_pass_id']]);
+                    required_audit_log(
+                        $pdo, $actor['id'], 'visitor_pass.qr_checkin', 'visitor_pass', $pass['visitor_pass_id'],
+                        ['status' => 'active'], ['status' => 'used', 'visitorLogId' => $logId]
+                    );
+                    $pdo->commit();
+                    json_response(['success' => true, 'direction' => 'entry', 'visitorName' => $pass['visitor_name']]);
+                }
+
+                $entry = fetch_row(
+                    $pdo,
+                    'SELECT visitor_log_id, visitor_name, exit_time FROM visitor_logs
+                     WHERE visitor_log_id = ? FOR UPDATE',
+                    [$pass['visitor_log_id']]
+                );
+                if (!$entry || $entry['exit_time'] !== null) {
+                    $pdo->rollBack();
+                    json_response(['error' => 'This pass has already been used for entry and exit.'], 409);
+                }
+                $pdo->prepare(
+                    'UPDATE visitor_logs SET exit_time = UTC_TIMESTAMP(), updated_by_user_id = ? WHERE visitor_log_id = ?'
+                )->execute([$actor['id'], $entry['visitor_log_id']]);
+                required_audit_log(
+                    $pdo, $actor['id'], 'visitor_pass.qr_checkout', 'visitor_pass', $pass['visitor_pass_id'],
+                    ['visitorLogId' => $entry['visitor_log_id'], 'exitTime' => null],
+                    ['visitorLogId' => $entry['visitor_log_id'], 'checkedOut' => true]
+                );
+                $pdo->commit();
+                json_response(['success' => true, 'direction' => 'exit', 'visitorName' => $entry['visitor_name']]);
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $error;
+            }
+        }
+
         if ($action === 'redeem') {
-            $actor = require_auth($pdo, ['admin', 'security']);
+            $actor = require_auth($pdo, ['security']);
             $code = required_visitor_pass_code($input);
             enforce_rate_limit($pdo, 'visitor-pass-redeem', $actor['id'], 30, 60, 60);
             $pdo->beginTransaction();
@@ -1054,7 +1515,13 @@ try {
             json_response(['error' => 'Invalid announcement action.'], 400);
         }
         $title = required_string($input, 'title', 180, 'Title');
-        $content = required_string($input, 'content', 10000, 'Content');
+        $content = (string) ($input['content'] ?? '');
+        if (trim($content) === '') {
+            json_response(['error' => 'Content is required.'], 422);
+        }
+        if (mb_strlen($content) > 10000) {
+            json_response(['error' => 'Content must not exceed 10000 characters.'], 422);
+        }
         $priority = require_choice($input, 'priority', ['normal', 'important', 'urgent']);
         $id = uuid_v4();
         $insert = $pdo->prepare(
@@ -1089,17 +1556,55 @@ try {
             }
 
             $facilityId = required_string($input, 'facilityId', 36, 'Facility');
-            $date = require_iso_date($input, 'date');
-            if ($date < gmdate('Y-m-d')) {
-                json_response(['error' => 'Reservation date cannot be in the past.'], 422);
-            }
-            $timeSlot = required_string($input, 'timeSlot', 60, 'Time slot');
-            $purpose = required_string($input, 'purpose', 255, 'Purpose');
-            $facility = fetch_row($pdo, 'SELECT facility_id, guest_bookable, is_active FROM facilities WHERE facility_id = ?', [$facilityId]);
+            $facility = fetch_row($pdo, 'SELECT facility_id, guest_bookable, is_active, open_time, close_time, reservation_buffer_minutes FROM facilities WHERE facility_id = ?', [$facilityId]);
             if (!$facility || !(bool) $facility['is_active']) {
                 json_response(['error' => 'The selected facility is unavailable.'], 422);
             }
-
+            $date = require_iso_date($input, 'date');
+            $manila = new DateTimeZone('Asia/Manila');
+            $now = new DateTimeImmutable('now', $manila);
+            if ($date < $now->format('Y-m-d')) {
+                json_response(['error' => 'Reservation date cannot be in the past.'], 422);
+            }
+            $startTime = required_string($input, 'startTime', 5, 'Start time');
+            $endTime = required_string($input, 'endTime', 5, 'End time');
+            if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $startTime) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $endTime)) {
+                json_response(['error' => 'Enter a valid reservation start and end time.'], 422);
+            }
+            [$startHour, $startMinute] = array_map('intval', explode(':', $startTime));
+            [$endHour, $endMinute] = array_map('intval', explode(':', $endTime));
+            $startMinutes = $startHour * 60 + $startMinute;
+            $endMinutes = $endHour * 60 + $endMinute;
+            if ($endMinutes - $startMinutes < 30 || $startMinutes % 30 !== 0 || $endMinutes % 30 !== 0) {
+                json_response(['error' => 'Choose a start and end time at least 30 minutes apart, using 30-minute increments.'], 422);
+            }
+            [$openHour, $openMinute] = array_map('intval', explode(':', substr((string) $facility['open_time'], 0, 5)));
+            [$closeHour, $closeMinute] = array_map('intval', explode(':', substr((string) $facility['close_time'], 0, 5)));
+            $bufferMinutes = (int) $facility['reservation_buffer_minutes'];
+            $openingMinutes = $openHour * 60 + $openMinute;
+            $closingMinutes = $closeHour * 60 + $closeMinute;
+            if ($startMinutes < $openingMinutes || $endMinutes > $closingMinutes) {
+                $openLabel = (new DateTimeImmutable(sprintf('2000-01-01 %02d:%02d:00', $openHour, $openMinute), $manila))->format('g:i A');
+                $closeLabel = (new DateTimeImmutable(sprintf('2000-01-01 %02d:%02d:00', $closeHour, $closeMinute), $manila))->format('g:i A');
+                json_response(['error' => "Choose a time within this facility's operating hours ({$openLabel}–{$closeLabel})."], 422);
+            }
+            $busyStartsAt = (new DateTimeImmutable($date . ' 00:00:00', $manila))->modify('+' . ($startMinutes - $bufferMinutes) . ' minutes');
+            if ($busyStartsAt < $now) {
+                json_response(['error' => 'That time is no longer available. Choose a later time.'], 422);
+            }
+            $startLabel = (new DateTimeImmutable($date . ' ' . $startTime, $manila))->format('g:i A');
+            $endLabel = (new DateTimeImmutable($date . ' ' . $endTime, $manila))->format('g:i A');
+            $timeSlot = $startLabel . ' - ' . $endLabel;
+            $purpose = required_string($input, 'purpose', 255, 'Purpose');
+            $depositCents = payment_amount_cents($input['depositAmount'] ?? null);
+            $requiredDepositCents = (int) round((float) system_setting($pdo, 'reservation_deposit_amount', '500.00') * 100);
+            if ($depositCents !== $requiredDepositCents) {
+                json_response(['error' => 'The required reservation down payment has changed. Refresh the page and confirm the new amount.'], 409);
+            }
+            $paymentReference = required_string($input, 'paymentReference', 120, 'Payment reference');
+            if (!isset($_FILES['proof']) || $_FILES['proof']['error'] !== UPLOAD_ERR_OK) {
+                json_response(['error' => 'Upload a screenshot of the down-payment transaction.'], 422);
+            }
             $homeownerId = null;
             $requesterType = 'guest';
             $requesterName = '';
@@ -1136,26 +1641,47 @@ try {
                 $requesterEmail = $guest['email'];
             }
 
+            $proof = store_payment_proof();
             $pdo->beginTransaction();
             try {
                 $conflict = $pdo->prepare(
-                    "SELECT reservation_id FROM facility_reservations
-                     WHERE facility_id = ? AND reservation_date = ? AND time_slot = ?
+                    "SELECT reservation_id, start_time, end_time, time_slot FROM facility_reservations
+                     WHERE facility_id = ? AND reservation_date = ?
                        AND status IN ('pending', 'approved') FOR UPDATE"
                 );
-                $conflict->execute([$facilityId, $date, $timeSlot]);
-                if ($conflict->fetch()) {
+                $conflict->execute([$facilityId, $date]);
+                $hasConflict = false;
+                foreach ($conflict->fetchAll() as $existing) {
+                    $existingRange = reservation_time_range(
+                        $existing['start_time'] !== null ? (string) $existing['start_time'] : null,
+                        $existing['end_time'] !== null ? (string) $existing['end_time'] : null,
+                        (string) $existing['time_slot']
+                    );
+                    if ($existingRange === null || ($startMinutes - $bufferMinutes < $existingRange[1] + $bufferMinutes && $endMinutes + $bufferMinutes > $existingRange[0] - $bufferMinutes)) {
+                        $hasConflict = true;
+                        break;
+                    }
+                }
+                if ($hasConflict) {
                     $pdo->rollBack();
-                    json_response(['error' => 'That facility and time slot already has an active reservation request.'], 409);
+                    @unlink($proof['target']);
+                    json_response(['error' => 'That time is unavailable or conflicts with another reservation. Choose another time.'], 409);
                 }
                 $id = uuid_v4();
                 $insert = $pdo->prepare(
                     'INSERT INTO facility_reservations
                      (reservation_id, facility_id, homeowner_id, guest_id, requester_type,
-                      requester_name, requester_email, reservation_date, time_slot, purpose)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                      requester_name, requester_email, reservation_date, time_slot, purpose,
+                      start_time, end_time,
+                      deposit_amount, payment_reference, proof_stored_name, proof_original_name,
+                      proof_mime_type, proof_file_size)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
-                $insert->execute([$id, $facilityId, $homeownerId, $guestId, $requesterType, $requesterName, $requesterEmail, $date, $timeSlot, $purpose]);
+                $insert->execute([
+                    $id, $facilityId, $homeownerId, $guestId, $requesterType, $requesterName,
+                    $requesterEmail, $date, $timeSlot, $purpose, $startTime, $endTime, $depositCents / 100,
+                    $paymentReference, $proof['storedName'], $proof['originalName'], $proof['mime'], $proof['size'],
+                ]);
                 $pdo->commit();
                 audit_log($pdo, $actorId, 'reservation.create', 'reservation', $id, null, ['date' => $date, 'timeSlot' => $timeSlot]);
                 $mailSent = safe_notification(
@@ -1168,6 +1694,7 @@ try {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
+                @unlink($proof['target']);
                 throw $error;
             }
         }
@@ -1175,23 +1702,85 @@ try {
         if ($action === 'status') {
             $actor = require_auth($pdo, ['admin']);
             $id = required_string($input, 'id', 36, 'Reservation ID');
-            $status = require_choice($input, 'status', ['approved', 'rejected']);
+            $status = require_choice($input, 'status', ['approved', 'rejected', 'cancelled']);
+            $reason = null;
+            $refundReference = null;
+            $refundProof = null;
+            if (in_array($status, ['cancelled', 'rejected'], true)) {
+                $reasonOptions = [
+                    'Facility unavailable or under maintenance',
+                    'Schedule conflict or facility already reserved',
+                    'Payment proof could not be verified',
+                    'Incomplete or incorrect reservation information',
+                    'Reservation does not meet facility policies',
+                    'Other administrative reason',
+                ];
+                $reasonChoice = require_choice($input, 'reason', $reasonOptions);
+                $reasonDetails = trim((string) ($input['reasonDetails'] ?? ''));
+                if (strlen($reasonDetails) > 180) {
+                    json_response(['error' => 'Additional cancellation details must be 180 characters or fewer.'], 422);
+                }
+                if ($reasonChoice === 'Other administrative reason' && $reasonDetails === '') {
+                    json_response(['error' => 'Add a short explanation when selecting the other reason.'], 422);
+                }
+                $reason = $reasonDetails !== '' ? $reasonChoice . ': ' . $reasonDetails : $reasonChoice;
+            }
+            if ($status === 'rejected') {
+                if (!filter_var($input['refundConfirmed'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                    json_response(['error' => 'Send the full down-payment refund before declining this request.'], 422);
+                }
+                $refundReference = required_string($input, 'refundReference', 120, 'Refund reference');
+            }
             $reservation = fetch_row(
                 $pdo,
-                'SELECT reservation_id, requester_name, requester_email, reservation_date, time_slot, status FROM facility_reservations WHERE reservation_id = ?',
+                'SELECT reservation_id, requester_name, requester_email, reservation_date, time_slot, deposit_amount, status, cancellation_reason FROM facility_reservations WHERE reservation_id = ?',
                 [$id]
             );
             if (!$reservation) {
                 json_response(['error' => 'Reservation not found.'], 404);
             }
-            $update = $pdo->prepare(
-                'UPDATE facility_reservations SET status = ?, reviewed_by_user_id = ?, reviewed_at = UTC_TIMESTAMP() WHERE reservation_id = ?'
-            );
-            $update->execute([$status, $actor['id'], $id]);
-            audit_log($pdo, $actor['id'], 'reservation.status', 'reservation', $id, $reservation, ['status' => $status]);
+            if (in_array($reservation['status'], ['cancelled', 'rejected'], true)) {
+                json_response(['error' => 'This reservation has already been closed.'], 409);
+            }
+            if ($status === 'rejected' && $reservation['status'] !== 'pending') {
+                json_response(['error' => 'Only pending reservation requests can be declined with a refund.'], 409);
+            }
+            if ($status === 'rejected') {
+                $refundProof = store_reservation_refund_proof();
+            }
+            try {
+                $update = $pdo->prepare(
+                    'UPDATE facility_reservations
+                     SET status = ?, cancellation_reason = ?, refund_reference = ?, refund_stored_name = ?,
+                         refund_original_name = ?, refund_mime_type = ?, refund_file_size = ?,
+                         reviewed_by_user_id = ?, reviewed_at = UTC_TIMESTAMP()
+                     WHERE reservation_id = ?'
+                );
+                $update->execute([
+                    $status, $reason, $refundReference, $refundProof['storedName'] ?? null,
+                    $refundProof['originalName'] ?? null, $refundProof['mime'] ?? null,
+                    $refundProof['size'] ?? null, $actor['id'], $id,
+                ]);
+            } catch (Throwable $error) {
+                if ($refundProof) @unlink($refundProof['target']);
+                throw $error;
+            }
+            audit_log($pdo, $actor['id'], 'reservation.status', 'reservation', $id, $reservation, [
+                'status' => $status, 'reason' => $reason, 'refundReference' => $refundReference,
+            ]);
+            $subject = match ($status) {
+                'cancelled' => 'NovaLink reservation cancelled',
+                'rejected' => 'NovaLink reservation declined and down payment refunded',
+                default => 'NovaLink reservation update',
+            };
+            $refundAmount = number_format((float) $reservation['deposit_amount'], 2);
+            $message = match ($status) {
+                'approved' => "Your reservation request for {$reservation['reservation_date']}, {$reservation['time_slot']} was approved.",
+                'cancelled' => "Your reservation request for {$reservation['reservation_date']}, {$reservation['time_slot']} was cancelled.\n\nReason: {$reason}\n\nIf you have already paid the down payment, please contact the NHAI office for assistance.",
+                'rejected' => "Your reservation request for {$reservation['reservation_date']}, {$reservation['time_slot']} was declined.\n\nReason: {$reason}\n\nThe administrator confirms that the full down payment of PHP {$refundAmount} has been refunded. Refund reference: {$refundReference}.",
+            };
             $mailSent = safe_notification(
-                $pdo, $reservation['requester_email'], $reservation['requester_name'], 'NovaLink reservation update',
-                "Your reservation request for {$reservation['reservation_date']}, {$reservation['time_slot']} was {$status}.",
+                $pdo, $reservation['requester_email'], $reservation['requester_name'], $subject, $message,
                 'reservation_update'
             );
             json_response(['success' => true, 'emailDelivered' => $mailSent]);
@@ -1555,6 +2144,7 @@ try {
         $provider = required_string($input, 'provider', 50, 'Payment provider');
         $accountName = required_string($input, 'accountName', 120, 'Account name');
         $accountNumber = required_string($input, 'accountNumber', 50, 'Account number');
+        $depositCents = payment_amount_cents($input['reservationDepositAmount'] ?? null);
         $current = fetch_row($pdo, 'SELECT qr_code_id, qr_image_path FROM payment_qr_codes WHERE is_active = 1 ORDER BY updated_at DESC LIMIT 1', []);
         $storedName = $current['qr_image_path'] ?? null;
         $oldStoredName = $storedName;
@@ -1593,6 +2183,12 @@ try {
                 );
                 $insert->execute([$id, $provider, $accountName, $accountNumber, $storedName, $actor['id']]);
             }
+            $setting = $pdo->prepare(
+                'INSERT INTO system_settings (setting_key, setting_value, updated_by_user_id)
+                 VALUES (\'reservation_deposit_amount\', ?, ?)
+                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by_user_id = VALUES(updated_by_user_id)'
+            );
+            $setting->execute([number_format($depositCents / 100, 2, '.', ''), $actor['id']]);
         } catch (Throwable $error) {
             if ($storedName && $storedName !== $oldStoredName) @unlink(__DIR__ . '/../storage/payment-qr/' . $storedName);
             throw $error;
@@ -1600,7 +2196,10 @@ try {
         if ($oldStoredName && $storedName !== $oldStoredName) {
             @unlink(__DIR__ . '/../storage/payment-qr/' . basename($oldStoredName));
         }
-        audit_log($pdo, $actor['id'], 'payment_qr.update', 'payment_qr', $id, null, ['provider' => $provider, 'accountName' => $accountName]);
+        audit_log($pdo, $actor['id'], 'payment_qr.update', 'payment_qr', $id, null, [
+            'provider' => $provider, 'accountName' => $accountName,
+            'reservationDepositAmount' => $depositCents / 100,
+        ]);
         json_response(['success' => true]);
     }
 
@@ -1617,28 +2216,70 @@ try {
             json_response(['error' => 'Enter a valid facility capacity.'], 422);
         }
         $rate = required_string($input, 'rate', 80, 'Rate label');
+        $openTime = (string) ($input['openTime'] ?? '08:00');
+        $closeTime = (string) ($input['closeTime'] ?? '21:00');
+        $bufferMinutes = filter_var($input['reservationBufferMinutes'] ?? 60, FILTER_VALIDATE_INT);
+        if ($bufferMinutes === false || $bufferMinutes < 0 || $bufferMinutes > 240 || $bufferMinutes % 15 !== 0) {
+            json_response(['error' => 'Setup and cleanup buffer must be from 0 to 240 minutes in 15-minute increments.'], 422);
+        }
+        if (!preg_match('/^(?:[01]\d|2[0-3]):(?:00|30)$/', $openTime)
+            || !preg_match('/^(?:[01]\d|2[0-3]):(?:00|30)$/', $closeTime)) {
+            json_response(['error' => 'Opening and closing times must use valid 30-minute increments.'], 422);
+        }
+        [$openHour, $openMinute] = array_map('intval', explode(':', $openTime));
+        [$closeHour, $closeMinute] = array_map('intval', explode(':', $closeTime));
+        if ($closeHour * 60 + $closeMinute <= $openHour * 60 + $openMinute) {
+            json_response(['error' => 'Closing time must be later than opening time.'], 422);
+        }
+        $imagePositionY = filter_var($input['imagePositionY'] ?? 50, FILTER_VALIDATE_INT);
+        if ($imagePositionY === false || $imagePositionY < 0 || $imagePositionY > 100) {
+            json_response(['error' => 'Image position must be between 0 and 100.'], 422);
+        }
         $guestBookable = filter_var($input['guestBookable'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         $isActive = filter_var($input['isActive'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
         if ($guestBookable === null || $isActive === null) {
             json_response(['error' => 'Facility availability flags are invalid.'], 422);
         }
+        $newImagePath = null;
+        if (isset($_FILES['image']) && (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upload = $_FILES['image'];
+            if ((int) ($upload['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK || (int) ($upload['size'] ?? 0) > 5 * 1024 * 1024) {
+                json_response(['error' => 'Choose an image up to 5 MB.'], 422);
+            }
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+            $mime = $finfo->file((string) ($upload['tmp_name'] ?? ''));
+            $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+            if (!isset($extensions[$mime]) || !is_uploaded_file((string) $upload['tmp_name'])) {
+                json_response(['error' => 'Facility images must be JPEG, PNG, or WebP.'], 422);
+            }
+            $storage = __DIR__ . '/../storage/facility-images';
+            if (!is_dir($storage) && !mkdir($storage, 0750, true) && !is_dir($storage)) {
+                json_response(['error' => 'Facility image storage is unavailable.'], 500);
+            }
+            $newImagePath = bin2hex(random_bytes(16)) . '.' . $extensions[$mime];
+            if (!move_uploaded_file((string) $upload['tmp_name'], $storage . '/' . $newImagePath)) {
+                json_response(['error' => 'Facility image could not be saved.'], 500);
+            }
+        }
         if ($id) {
             $before = fetch_row($pdo, 'SELECT * FROM facilities WHERE facility_id = ?', [$id]);
             if (!$before) json_response(['error' => 'Facility not found.'], 404);
+            $imagePath = $newImagePath ?? ($before['image_path'] ?? null);
             $update = $pdo->prepare(
-                'UPDATE facilities SET name = ?, description = ?, capacity = ?, rate_label = ?, guest_bookable = ?, is_active = ? WHERE facility_id = ?'
+                'UPDATE facilities SET name = ?, description = ?, capacity = ?, rate_label = ?, open_time = ?, close_time = ?, reservation_buffer_minutes = ?, image_path = ?, image_position_y = ?, guest_bookable = ?, is_active = ? WHERE facility_id = ?'
             );
-            $update->execute([$name, $description, $capacity, $rate, (int) $guestBookable, (int) $isActive, $id]);
+            $update->execute([$name, $description, $capacity, $rate, $openTime, $closeTime, $bufferMinutes, $imagePath, $imagePositionY, (int) $guestBookable, (int) $isActive, $id]);
+            if ($newImagePath && !empty($before['image_path'])) @unlink(__DIR__ . '/../storage/facility-images/' . basename($before['image_path']));
         } else {
             $id = uuid_v4();
             $before = null;
             $insert = $pdo->prepare(
-                'INSERT INTO facilities (facility_id, name, description, capacity, rate_label, guest_bookable, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO facilities (facility_id, name, description, capacity, rate_label, open_time, close_time, reservation_buffer_minutes, image_path, image_position_y, guest_bookable, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
-            $insert->execute([$id, $name, $description, $capacity, $rate, (int) $guestBookable, (int) $isActive]);
+            $insert->execute([$id, $name, $description, $capacity, $rate, $openTime, $closeTime, $bufferMinutes, $newImagePath, $imagePositionY, (int) $guestBookable, (int) $isActive]);
         }
         audit_log($pdo, $actor['id'], 'facility.save', 'facility', $id, $before, [
-            'name' => $name, 'capacity' => $capacity, 'rate' => $rate, 'guestBookable' => $guestBookable, 'isActive' => $isActive,
+            'name' => $name, 'capacity' => $capacity, 'rate' => $rate, 'openTime' => $openTime, 'closeTime' => $closeTime, 'reservationBufferMinutes' => $bufferMinutes, 'imagePositionY' => $imagePositionY, 'hasImage' => (bool) ($newImagePath ?? ($before['image_path'] ?? null)), 'guestBookable' => $guestBookable, 'isActive' => $isActive,
         ]);
         json_response(['success' => true, 'id' => $id]);
     }
@@ -1655,20 +2296,50 @@ try {
             $subject = required_string($input, 'subject', 160, 'Subject');
             $description = required_string($input, 'description', 10000, 'Description');
             $id = uuid_v4();
+            $messageId = uuid_v4();
+            $chatReady = concern_messages_available($pdo);
+            $pdo->beginTransaction();
             $insert = $pdo->prepare(
                 'INSERT INTO concerns
                  (concern_id, homeowner_id, submitted_by_user_id, concern_type, subject, description)
                  VALUES (?, ?, ?, ?, ?, ?)'
             );
             $insert->execute([$id, $homeowner['id'], $actor['id'], $type, $subject, $description]);
+            if ($chatReady) {
+                $firstMessage = $pdo->prepare(
+                    "INSERT INTO concern_messages (message_id, concern_id, sender_user_id, sender_role, message_text)
+                     VALUES (?, ?, ?, 'resident', ?)"
+                );
+                $firstMessage->execute([$messageId, $id, $actor['id'], $description]);
+            }
+            $pdo->commit();
             audit_log($pdo, $actor['id'], 'concern.create', 'concern', $id, null, ['subject' => $subject, 'type' => $type]);
             json_response(['success' => true, 'id' => $id], 201);
         }
-        if ($action === 'respond') {
+        if ($action === 'status') {
             $actor = require_auth($pdo, ['admin']);
             $id = required_string($input, 'id', 36, 'Concern ID');
-            $response = required_string($input, 'response', 10000, 'Response');
-            $status = require_choice($input, 'status', ['in-progress', 'resolved']);
+            $status = require_choice($input, 'status', ['pending', 'in-progress', 'resolved']);
+            $concern = fetch_row($pdo, 'SELECT status FROM concerns WHERE concern_id = ?', [$id]);
+            if (!$concern) {
+                json_response(['error' => 'Concern not found.'], 404);
+            }
+            $update = $pdo->prepare('UPDATE concerns SET status = ? WHERE concern_id = ?');
+            $update->execute([$status, $id]);
+            audit_log($pdo, $actor['id'], 'concern.status', 'concern', $id, ['status' => $concern['status']], ['status' => $status]);
+            json_response(['success' => true, 'status' => $status]);
+        }
+        if ($action === 'reply' || $action === 'respond') {
+            $actor = require_auth($pdo, ['admin', 'resident']);
+            if (!concern_messages_available($pdo)) {
+                json_response(['error' => 'Concern conversations are not enabled until migration 015 is applied.'], 409);
+            }
+            $id = required_string($input, 'id', 36, 'Concern ID');
+            $message = required_string($input, 'message', 10000, 'Message');
+            $isAdmin = $actor['role'] === 'admin';
+            if (!$isAdmin && $actor['role'] !== 'resident') {
+                json_response(['error' => 'Only residents and administrators can reply to concerns.'], 403);
+            }
             $concern = fetch_row(
                 $pdo,
                 'SELECT c.*, h.owner_name, h.email FROM concerns c JOIN homeowners h ON h.homeowner_id = c.homeowner_id WHERE c.concern_id = ?',
@@ -1677,16 +2348,40 @@ try {
             if (!$concern) {
                 json_response(['error' => 'Concern not found.'], 404);
             }
-            $update = $pdo->prepare(
-                'UPDATE concerns SET status = ?, admin_response = ?, responded_by_user_id = ?, responded_at = UTC_TIMESTAMP() WHERE concern_id = ?'
+            if (!$isAdmin) {
+                $homeowner = homeowner_for_user($pdo, $actor['id']);
+                $ownsConcern = $homeowner['id'] === $concern['homeowner_id']
+                    && (($concern['submitted_by_user_id'] ?? null) === $actor['id']
+                        || (($concern['submitted_by_user_id'] ?? null) === null && $homeowner['residencyType'] === 'homeowner'));
+                if (!$ownsConcern) {
+                    json_response(['error' => 'You can only reply to concerns submitted by your account.'], 403);
+                }
+            }
+
+            $status = $concern['status'];
+            if (!$isAdmin && $status === 'resolved') {
+                $status = 'pending';
+            }
+
+            $pdo->beginTransaction();
+            $messageId = uuid_v4();
+            $insertMessage = $pdo->prepare(
+                'INSERT INTO concern_messages (message_id, concern_id, sender_user_id, sender_role, message_text)
+                 VALUES (?, ?, ?, ?, ?)'
             );
-            $update->execute([$status, $response, $actor['id'], $id]);
-            audit_log($pdo, $actor['id'], 'concern.respond', 'concern', $id, ['status' => $concern['status']], ['status' => $status]);
-            $mailSent = safe_notification(
-                $pdo, $concern['email'], $concern['owner_name'], 'NovaLink concern update: ' . $concern['subject'],
-                "Status: {$status}\n\nOfficial response:\n{$response}", 'concern_update'
-            );
-            json_response(['success' => true, 'emailDelivered' => $mailSent]);
+            $insertMessage->execute([$messageId, $id, $actor['id'], $actor['role'], $message]);
+            if ($isAdmin) {
+                $update = $pdo->prepare(
+                    'UPDATE concerns SET admin_response = ?, responded_by_user_id = ?, responded_at = UTC_TIMESTAMP() WHERE concern_id = ?'
+                );
+                $update->execute([$message, $actor['id'], $id]);
+            } elseif ($status !== $concern['status']) {
+                $update = $pdo->prepare('UPDATE concerns SET status = ? WHERE concern_id = ?');
+                $update->execute([$status, $id]);
+            }
+            $pdo->commit();
+            audit_log($pdo, $actor['id'], 'concern.reply', 'concern', $id, ['status' => $concern['status']], ['status' => $status, 'senderRole' => $actor['role']]);
+            json_response(['success' => true, 'messageId' => $messageId]);
         }
     }
 
@@ -1759,11 +2454,13 @@ try {
             $vehicleId = required_string($input, 'vehicleId', 36, 'Vehicle ID');
             $vehicle = fetch_row(
                 $pdo,
-                "SELECT vehicle_id FROM vehicles WHERE vehicle_id = ? AND homeowner_id = ? AND approval_status = 'approved'",
-                [$vehicleId, $homeowner['id']]
+                "SELECT vehicle_id FROM vehicles
+                 WHERE vehicle_id = ? AND homeowner_id = ? AND approval_status = 'approved'
+                   AND (submitted_by_user_id = ? OR (? = 'homeowner' AND submitted_by_user_id IS NULL))",
+                [$vehicleId, $homeowner['id'], $actor['id'], $homeowner['residencyType']]
             );
             if (!$vehicle) {
-                json_response(['error' => 'Only an approved vehicle linked to your homeowner record is eligible.'], 422);
+                json_response(['error' => 'Only an approved vehicle registered by your account is eligible for renewal.'], 422);
             }
             $period = system_setting($pdo, 'sticker_renewal_period', gmdate('Y') . '-' . ((int) gmdate('Y') + 1));
             $existing = fetch_row(

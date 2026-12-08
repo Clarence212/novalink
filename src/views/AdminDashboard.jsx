@@ -73,7 +73,7 @@ export const AdminDashboard = ({ setActiveView }) => {
     { id: 'visitor-management', label: 'Visitor Management', description: 'Gate activity and daily logs', icon: Eye },
     { id: 'vehicles', label: 'Vehicles', description: 'Vehicle registry approvals', icon: Car },
     { id: 'stickers', label: 'Sticker Renewals', description: 'Renewal processing', icon: ClipboardList },
-    { id: 'concerns', label: 'Concerns', description: 'Resident service tickets', icon: MessageSquare },
+    { id: 'concerns', label: 'Concerns', description: 'Resident requests and follow-ups', icon: MessageSquare },
     { id: 'announcements', label: 'Announcements', description: 'Community bulletins', icon: Bell },
     { id: 'reports', label: 'Reports', description: 'Operational and financial insights', icon: BarChart3 },
   ];
@@ -108,9 +108,9 @@ export const AdminDashboard = ({ setActiveView }) => {
         </section>
 
         <section className="ui-surface overflow-hidden">
-          <div className="border-b border-slate-800 px-5 py-4"><p className="ui-eyebrow">Recent activity</p><h2 className="mt-1 text-base font-bold text-slate-100">Latest system records</h2></div>
-          {recentActivity.length ? <div className="divide-y divide-slate-800">
-            {recentActivity.map((activity) => <button type="button" key={activity.id} onClick={() => setActiveView(activity.view)} className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-slate-800/60">
+          <div className="px-5 pb-3 pt-4"><p className="ui-eyebrow">Recent activity</p><h2 className="mt-1 text-base font-bold text-slate-100">Latest system records</h2></div>
+          {recentActivity.length ? <div className="space-y-1.5 px-2 pb-2">
+            {recentActivity.map((activity) => <button type="button" key={activity.id} onClick={() => setActiveView(activity.view)} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-slate-800/60">
               <span className="h-2 w-2 shrink-0 rounded-full bg-blue-500" />
               <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-slate-300">{activity.title}</span><span className="mt-1 block text-[11px] text-slate-500">{activity.type} · {formatActivityTime(activity.date)}</span></span>
               <span className="rounded-full bg-slate-800 px-2 py-1 text-[10px] font-bold uppercase text-slate-400">{activity.detail}</span>

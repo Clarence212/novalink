@@ -9,12 +9,13 @@ export const buttonStyles = {
   ghost: 'ui-button text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:ring-slate-500',
 };
 
-export const Button = ({ variant = 'primary', className = '', children, ...props }) => (
-  <button className={`${buttonStyles[variant] || buttonStyles.primary} ${className}`} {...props}>{children}</button>
-);
+export const Button = React.forwardRef(({ variant = 'primary', className = '', children, ...props }, ref) => (
+  <button ref={ref} className={`${buttonStyles[variant] || buttonStyles.primary} ${className}`} {...props}>{children}</button>
+));
+Button.displayName = 'Button';
 
 export const PageHeader = ({ eyebrow, title, description, actions, children }) => (
-  <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+  <header className="ui-page-header flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
     <div className="min-w-0">
       {eyebrow && <p className="ui-eyebrow">{eyebrow}</p>}
       <h1 className="text-2xl font-extrabold tracking-tight text-slate-100 sm:text-3xl">{title}</h1>
@@ -36,17 +37,17 @@ export const StatCard = ({ label, value, detail, icon: Icon, tone = 'blue', onCl
       {Icon && <span className={`ui-icon-tile ui-icon-${tone}`}><Icon className="h-5 w-5" /></span>}
     </>
   );
-  const classes = 'ui-surface flex min-h-32 items-start justify-between gap-4 p-5 text-left';
+  const classes = `ui-surface ui-stat-card flex min-h-36 items-start justify-between gap-4 p-5 text-left tone-${tone}`;
   return onClick
     ? <button type="button" onClick={onClick} className={`${classes} ui-interactive w-full`}>{content}</button>
     : <div className={classes}>{content}</div>;
 };
 
 export const EmptyState = ({ icon: Icon = Inbox, title, description, action }) => (
-  <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-    <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-700 bg-slate-800 text-slate-400"><Icon className="h-5 w-5" /></span>
-    <p className="text-sm font-bold text-slate-200">{title}</p>
-    {description && <p className="mt-1 max-w-md text-xs leading-5 text-slate-500">{description}</p>}
+  <div className="ui-empty-state flex flex-col items-center justify-center px-6 py-12 text-center">
+    <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-blue-100 bg-blue-50 text-blue-700"><Icon className="h-6 w-6" /></span>
+    <p className="text-base font-bold text-slate-200">{title}</p>
+    {description && <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">{description}</p>}
     {action && <div className="mt-4">{action}</div>}
   </div>
 );
@@ -113,17 +114,22 @@ export const HelpText = ({ children }) => <p className="mt-1.5 text-xs leading-4
 
 export const FieldError = ({ children }) => children ? <p className="mt-1.5 text-xs font-medium text-red-300" role="alert">{children}</p> : null;
 
-export const ConfirmDialog = ({ open, title, description, impact, confirmLabel = 'Confirm', tone = 'danger', busy = false, requireReason = false, reason = '', onReasonChange, onConfirm, onCancel }) => {
+export const ConfirmDialog = ({ open, title, description, impact, confirmLabel = 'Confirm', tone = 'danger', busy = false, requireReason = false, reason = '', onReasonChange, onConfirm, onCancel, light = false }) => {
   const titleId = useId();
   const descriptionId = useId();
   const cancelRef = useRef(null);
   const dialogRef = useRef(null);
+  const onCancelRef = useRef(onCancel);
+
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
 
   useEffect(() => {
     if (!open) return undefined;
     cancelRef.current?.focus();
     const onKeyDown = (event) => {
-      if (event.key === 'Escape' && !busy) onCancel?.();
+      if (event.key === 'Escape' && !busy) onCancelRef.current?.();
       if (event.key === 'Tab') {
         const focusable = [...(dialogRef.current?.querySelectorAll('button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]') || [])];
         if (!focusable.length) return;
@@ -135,22 +141,22 @@ export const ConfirmDialog = ({ open, title, description, impact, confirmLabel =
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [busy, onCancel, open]);
+  }, [busy, open]);
 
   if (!open) return null;
   const blocked = busy || (requireReason && reason.trim().length < 3);
   return (
     <div className="ui-modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !busy && onCancel?.()}>
-      <section ref={dialogRef} className="ui-modal max-w-lg" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
+      <section ref={dialogRef} className={`ui-modal ${light ? 'max-w-xl border-slate-200 bg-white p-6 shadow-xl shadow-slate-900/15' : 'max-w-lg'}`} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}>
         <div className="flex items-start gap-4">
-          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${tone === 'danger' ? 'bg-red-950 text-red-400' : 'bg-amber-950 text-amber-400'}`}><AlertTriangle className="h-5 w-5" /></span>
+          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${tone === 'danger' ? (light ? 'bg-red-100 text-red-700' : 'bg-red-950 text-red-400') : (light ? 'bg-amber-100 text-amber-800' : 'bg-amber-950 text-amber-400')}`}><AlertTriangle className="h-5 w-5" /></span>
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-lg font-bold text-slate-100">{title}</h2>
-            <p id={descriptionId} className="mt-1 text-sm leading-5 text-slate-400">{description}</p>
+            <h2 id={titleId} className={`text-xl font-extrabold ${light ? 'text-slate-950' : 'text-slate-100'}`}>{title}</h2>
+            <p id={descriptionId} className={`mt-1 text-base leading-6 ${light ? 'text-slate-600' : 'text-slate-400'}`}>{description}</p>
           </div>
-          <button type="button" onClick={onCancel} disabled={busy} className="rounded-lg p-1 text-slate-500 hover:bg-slate-800 hover:text-white" aria-label="Close confirmation"><X className="h-5 w-5" /></button>
+          <button type="button" onClick={onCancel} disabled={busy} className={`rounded-lg p-1 ${light ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-slate-500 hover:bg-slate-800 hover:text-white'}`} aria-label="Close confirmation"><X className="h-5 w-5" /></button>
         </div>
-        {impact && <div className="mt-4 rounded-xl border border-amber-800/50 bg-amber-950/30 p-3 text-xs leading-5 text-amber-200"><strong>Impact:</strong> {impact}</div>}
+        {impact && <p className={`mt-5 border-l-4 border-amber-400 pl-4 text-sm leading-6 ${light ? 'text-slate-700' : 'text-amber-200'}`}><strong className="text-amber-800">Impact:</strong> {impact}</p>}
         {requireReason && <label className="mt-4 block text-xs font-bold text-slate-300">Reason <span className="text-red-400">*</span><textarea autoFocus rows="3" maxLength="500" value={reason} onChange={(event) => onReasonChange?.(event.target.value)} className="ui-input mt-2 resize-none" placeholder="Explain why this action is necessary." /><HelpText>This reason is recorded for administrators and audit review.</HelpText></label>}
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button ref={cancelRef} type="button" variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
