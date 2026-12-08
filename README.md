@@ -115,5 +115,8 @@ npm run build
 NovaLink uses GitHub Actions to automatically build and deploy to the Oracle server:
 1. Pushing to the `main` branch triggers the `.github/workflows/deploy.yml` workflow.
 2. The runner executes `npm install` and `npm run build`.
-3. The runner securely SCP/rsyncs the `dist/` and `backend/` folders to `/var/www/html/novalink/` on the Oracle server.
-4. *Note: `backend/config/env.php` is explicitly excluded to preserve live database credentials.*
+3. The runner securely uploads the production bundle and backend to `/var/www/html/novalink/`, preserving server-only configuration and storage.
+4. The deploy user must have non-interactive `sudo` access. On the server, configure `/etc/novalink/backup.env` with `MYSQL_LOGIN_PATH`, the exact application `DB_NAME`, and `BACKUP_DIR`. The matching MySQL login path must be configured for root with `mysql_config_editor`.
+5. Before validating the deployment, the workflow runs the backup-first migration runner. It creates and verifies a database backup, applies pending numbered migrations, and refuses to continue if the migration database differs from the database configured in `backend/config/env.php`.
+
+`backend/config/env.php` and `backend/storage/` are excluded from the release so live credentials and uploaded files remain on the server. `backend/schema.sql` is for initial database setup; subsequent schema changes are applied from the versioned files in `backend/migrations/`.
