@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${MYSQL_LOGIN_PATH:?Set MYSQL_LOGIN_PATH to a privileged mysql_config_editor login path.}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/novalink}"
 BACKUP_FILE="${BACKUP_FILE:-}"
 
-if [[ ! "$MYSQL_LOGIN_PATH" =~ ^[A-Za-z0-9_.-]+$ ]]; then
-  echo "Invalid MySQL login-path name." >&2
+MYSQL_AUTH_ARGS=()
+if [[ -n "${MYSQL_DEFAULTS_FILE:-}" ]]; then
+  if [[ "$MYSQL_DEFAULTS_FILE" != /* || ! -f "$MYSQL_DEFAULTS_FILE" || ! -r "$MYSQL_DEFAULTS_FILE" ]]; then
+    echo "MYSQL_DEFAULTS_FILE must be a readable absolute MariaDB/MySQL client option file." >&2
+    exit 2
+  fi
+  MYSQL_AUTH_ARGS=("--defaults-extra-file=$MYSQL_DEFAULTS_FILE")
+elif [[ -n "${MYSQL_LOGIN_PATH:-}" ]]; then
+  if [[ ! "$MYSQL_LOGIN_PATH" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+    echo "Invalid MySQL login-path name." >&2
+    exit 2
+  fi
+  MYSQL_AUTH_ARGS=("--login-path=$MYSQL_LOGIN_PATH")
+else
+  echo "Set MYSQL_DEFAULTS_FILE for MariaDB/MySQL or MYSQL_LOGIN_PATH for MySQL." >&2
   exit 2
 fi
 if [[ "$BACKUP_DIR" != /* || "$BACKUP_DIR" == "/" ]]; then
@@ -37,21 +49,21 @@ if [[ ! "$scratch_database" =~ ^novalink_restore_test_[0-9_]+$ ]]; then
   exit 2
 fi
 cleanup() {
-  mysql --login-path="$MYSQL_LOGIN_PATH" -e "DROP DATABASE IF EXISTS \`$scratch_database\`" >/dev/null
+  mysql "${MYSQL_AUTH_ARGS[@]}" -e "DROP DATABASE IF EXISTS \`$scratch_database\`" >/dev/null
 }
 trap cleanup EXIT
 
-mysql --login-path="$MYSQL_LOGIN_PATH" -e \
+mysql "${MYSQL_AUTH_ARGS[@]}" -e \
   "CREATE DATABASE \`$scratch_database\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-gzip -dc "$BACKUP_FILE" | mysql --login-path="$MYSQL_LOGIN_PATH" "$scratch_database"
+gzip -dc "$BACKUP_FILE" | mysql "${MYSQL_AUTH_ARGS[@]}" "$scratch_database"
 
-table_count="$(mysql --login-path="$MYSQL_LOGIN_PATH" --batch --skip-column-names "$scratch_database" \
+table_count="$(mysql "${MYSQL_AUTH_ARGS[@]}" --batch --skip-column-names "$scratch_database" \
   -e 'SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()')"
-schema_marker="$(mysql --login-path="$MYSQL_LOGIN_PATH" --batch --skip-column-names "$scratch_database" \
+schema_marker="$(mysql "${MYSQL_AUTH_ARGS[@]}" --batch --skip-column-names "$scratch_database" \
   -e "SELECT COUNT(*) FROM schema_migrations WHERE migration_id = '001_production_schema'")"
 if (( table_count < 20 )) || [[ "$schema_marker" != "1" ]]; then
   echo "Restore verification failed: schema is incomplete." >&2
   exit 1
 fi
-mysqlcheck --login-path="$MYSQL_LOGIN_PATH" --check "$scratch_database" >/dev/null
+mysqlcheck "${MYSQL_AUTH_ARGS[@]}" --check "$scratch_database" >/dev/null
 printf 'Restore verified in isolated database %s (%s tables).\n' "$scratch_database" "$table_count"

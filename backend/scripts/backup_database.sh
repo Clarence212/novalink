@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${MYSQL_LOGIN_PATH:?Set MYSQL_LOGIN_PATH to a configured mysql_config_editor login path.}"
 : "${DB_NAME:?Set DB_NAME to the exact NovaLink database name.}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/novalink}"
 
-if [[ ! "$MYSQL_LOGIN_PATH" =~ ^[A-Za-z0-9_.-]+$ ]]; then
-  echo "Invalid MySQL login-path name." >&2
+MYSQL_AUTH_ARGS=()
+if [[ -n "${MYSQL_DEFAULTS_FILE:-}" ]]; then
+  if [[ "$MYSQL_DEFAULTS_FILE" != /* || ! -f "$MYSQL_DEFAULTS_FILE" || ! -r "$MYSQL_DEFAULTS_FILE" ]]; then
+    echo "MYSQL_DEFAULTS_FILE must be a readable absolute MariaDB/MySQL client option file." >&2
+    exit 2
+  fi
+  MYSQL_AUTH_ARGS=("--defaults-extra-file=$MYSQL_DEFAULTS_FILE")
+elif [[ -n "${MYSQL_LOGIN_PATH:-}" ]]; then
+  if [[ ! "$MYSQL_LOGIN_PATH" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+    echo "Invalid MySQL login-path name." >&2
+    exit 2
+  fi
+  MYSQL_AUTH_ARGS=("--login-path=$MYSQL_LOGIN_PATH")
+else
+  echo "Set MYSQL_DEFAULTS_FILE for MariaDB/MySQL or MYSQL_LOGIN_PATH for MySQL." >&2
   exit 2
 fi
 if [[ ! "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]]; then
@@ -26,7 +38,7 @@ temporary="$(mktemp "$BACKUP_DIR/.${DB_NAME}-${timestamp}.XXXXXX")"
 trap 'rm -f -- "$temporary"' EXIT
 
 mysqldump \
-  --login-path="$MYSQL_LOGIN_PATH" \
+  "${MYSQL_AUTH_ARGS[@]}" \
   --single-transaction \
   --routines \
   --triggers \

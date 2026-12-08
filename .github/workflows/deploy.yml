@@ -84,17 +84,26 @@ jobs:
           app_root="$1"
           config_file=/etc/novalink/backup.env
           if [[ ! -r "$config_file" ]]; then
-            echo "Missing $config_file; configure the documented MySQL login path and backup settings before deploying." >&2
+            echo "Missing $config_file; configure the MariaDB/MySQL client option file and backup settings before deploying." >&2
             exit 1
           fi
           set -a
           source "$config_file"
           set +a
-          : "${MYSQL_LOGIN_PATH:?MYSQL_LOGIN_PATH is required in /etc/novalink/backup.env}"
+          : "${MYSQL_DEFAULTS_FILE:?MYSQL_DEFAULTS_FILE is required in /etc/novalink/backup.env}"
           : "${DB_NAME:?DB_NAME is required in /etc/novalink/backup.env}"
+          if [[ "$MYSQL_DEFAULTS_FILE" != /* || ! -r "$MYSQL_DEFAULTS_FILE" ]]; then
+            echo "MYSQL_DEFAULTS_FILE must name a readable absolute client option file." >&2
+            exit 1
+          fi
           app_db="$(php -r 'require $argv[1]; echo requireDbConnection()->query("SELECT DATABASE()")->fetchColumn();' "$app_root/backend/config/database.php")"
           if [[ "$DB_NAME" != "$app_db" ]]; then
             echo "Migration DB_NAME ($DB_NAME) does not match the application database ($app_db); refusing to deploy." >&2
+            exit 1
+          fi
+          cli_db="$(mysql "--defaults-extra-file=$MYSQL_DEFAULTS_FILE" --batch --skip-column-names "$DB_NAME" -e 'SELECT DATABASE()')"
+          if [[ "$DB_NAME" != "$cli_db" ]]; then
+            echo "MariaDB client configuration selected database ($cli_db) instead of $DB_NAME; refusing to deploy." >&2
             exit 1
           fi
           PREFLIGHT
@@ -105,14 +114,18 @@ jobs:
           app_root="$1"
           config_file=/etc/novalink/backup.env
           if [[ ! -r "$config_file" ]]; then
-            echo "Missing $config_file; configure the documented MySQL login path and backup settings before deploying." >&2
+            echo "Missing $config_file; configure the MariaDB/MySQL client option file and backup settings before deploying." >&2
             exit 1
           fi
           set -a
           source "$config_file"
           set +a
-          : "${MYSQL_LOGIN_PATH:?MYSQL_LOGIN_PATH is required in /etc/novalink/backup.env}"
+          : "${MYSQL_DEFAULTS_FILE:?MYSQL_DEFAULTS_FILE is required in /etc/novalink/backup.env}"
           : "${DB_NAME:?DB_NAME is required in /etc/novalink/backup.env}"
+          if [[ "$MYSQL_DEFAULTS_FILE" != /* || ! -r "$MYSQL_DEFAULTS_FILE" ]]; then
+            echo "MYSQL_DEFAULTS_FILE must name a readable absolute client option file." >&2
+            exit 1
+          fi
           app_db="$(php -r 'require $argv[1]; echo requireDbConnection()->query("SELECT DATABASE()")->fetchColumn();' "$app_root/backend/config/database.php")"
           if [[ "$DB_NAME" != "$app_db" ]]; then
             echo "Migration DB_NAME ($DB_NAME) does not match the application database ($app_db); refusing to migrate." >&2

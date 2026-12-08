@@ -28,22 +28,32 @@ mysql -u root -p -e "CREATE DATABASE novalink_db CHARACTER SET utf8mb4 COLLATE u
 mysql -u root -p novalink_db < backend/schema.sql
 ```
 
-Do not run the new schema over beta tables with the same names. For the exact former beta schema, configure a MySQL login path and use the side-by-side migration:
+Do not run the new schema over beta tables with the same names. For the exact former beta schema, create a root-only client option file at `/etc/novalink/mysql.cnf` and use the side-by-side migration:
 
 ```bash
-mysql_config_editor set --login-path=novalink-admin --host=127.0.0.1 --user=root --password
-OLD_DB=novalink_db NEW_DB=novalink_v2 MYSQL_LOGIN_PATH=novalink-admin \
+OLD_DB=novalink_db NEW_DB=novalink_v2 MYSQL_DEFAULTS_FILE=/etc/novalink/mysql.cnf \
   bash backend/migrations/upgrade_beta_to_v2.sh
 ```
+
+The option file uses standard client syntax and must be readable only by root:
+
+```ini
+[client]
+host=localhost
+user=your_database_admin
+password=your_database_password
+```
+
+Set its owner and permissions with `chown root:root /etc/novalink/mysql.cnf && chmod 600 /etc/novalink/mysql.cnf`. Do not put the database password in a command argument or commit it.
 
 The script creates a timestamped dump first and refuses to overwrite an existing target database. Guest reservations and old proof binaries require manual review because the beta database did not retain enough trustworthy metadata for an automatic migration.
 
 ### Visitor-pass upgrade
 
-Existing production databases need the versioned visitor-pass migration before the feature is enabled. Use the backup-first migration runner with a privileged `mysql_config_editor` login path:
+Existing production databases need the versioned visitor-pass migration before the feature is enabled. Use the backup-first migration runner with a privileged client option file:
 
 ```bash
-MYSQL_LOGIN_PATH=novalink-admin DB_NAME=novalink_db BACKUP_DIR=/var/backups/novalink \
+MYSQL_DEFAULTS_FILE=/etc/novalink/mysql.cnf DB_NAME=novalink_db BACKUP_DIR=/var/backups/novalink \
   bash backend/scripts/migrate.sh
 ```
 
@@ -89,12 +99,12 @@ Example root crontab entry (adjust the PHP path and service user):
 The files in `deploy/systemd` provide a daily backup timer and weekly isolated restore test. Configure `/etc/novalink/backup.env` without a password:
 
 ```ini
-MYSQL_LOGIN_PATH=novalink-admin
+MYSQL_DEFAULTS_FILE=/etc/novalink/mysql.cnf
 DB_NAME=novalink_db
 BACKUP_DIR=/var/backups/novalink
 ```
 
-The login path must already exist for the service user through `mysql_config_editor`. Install and enable the units only during a controlled operations window:
+The client option file must be readable by the service user (root for the supplied units) and have mode `0600`. Install and enable the units only during a controlled operations window:
 
 ```bash
 install -m 0644 deploy/systemd/novalink-{backup,restore-test}.{service,timer} /etc/systemd/system/
