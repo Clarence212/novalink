@@ -368,7 +368,9 @@ export const LoginView = ({
           </div>
           <div className="relative min-h-[280px] flex-1 basis-1/2 overflow-hidden bg-[#3158ce] p-4 sm:p-6">
             <div className="absolute inset-4 overflow-hidden rounded-2xl bg-slate-200 shadow-md sm:inset-6">
-              {loginSlides.map((slide, index) => <img key={slide.id} src={slide.imagePath} alt="" aria-hidden="true" className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${index === activeLoginSlide ? 'opacity-100' : 'opacity-0'}`} />)}
+              <div className="absolute inset-0 flex transition-transform duration-700 ease-in-out motion-reduce:transition-none" style={{ transform: `translateX(-${activeLoginSlide * 100}%)` }}>
+                {loginSlides.map((slide) => <img key={slide.id} src={slide.imagePath} alt="" aria-hidden="true" className="h-full w-full shrink-0 object-cover" />)}
+              </div>
             </div>
             {loginSlides.length > 1 && <div className="absolute bottom-8 left-0 right-0 z-10 flex justify-center gap-2 sm:bottom-10" role="group" aria-label="Login slideshow controls">
               {loginSlides.map((slide, index) => <button key={slide.id} type="button" onClick={() => setActiveLoginSlide(index)} aria-label={`Show slideshow image ${index + 1}`} aria-pressed={index === activeLoginSlide} className={`h-3 rounded-full border border-white/90 shadow transition-all ${index === activeLoginSlide ? 'w-8 bg-white' : 'w-3 bg-white/50 hover:bg-white/90'}`} />)}

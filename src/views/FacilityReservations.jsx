@@ -70,12 +70,16 @@ const calendarDays = (month) => {
   const year = month.getUTCFullYear();
   const monthIndex = month.getUTCMonth();
   const first = new Date(Date.UTC(year, monthIndex, 1));
-  const start = new Date(first);
-  start.setUTCDate(1 - first.getUTCDay());
-  return Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(start);
-    date.setUTCDate(start.getUTCDate() + index);
-    return { date, key: dateKey(date), currentMonth: date.getUTCMonth() === monthIndex };
+  const leadingDays = first.getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const cellCount = Math.ceil((leadingDays + daysInMonth) / 7) * 7;
+  return Array.from({ length: cellCount }, (_, index) => {
+    const dayOfMonth = index - leadingDays + 1;
+    if (dayOfMonth < 1 || dayOfMonth > daysInMonth) {
+      return { date: null, key: `blank-${year}-${monthIndex}-${index}`, currentMonth: false };
+    }
+    const date = new Date(Date.UTC(year, monthIndex, dayOfMonth));
+    return { date, key: dateKey(date), currentMonth: true };
   });
 };
 
@@ -396,24 +400,25 @@ export const FacilityReservations = () => {
           <div className="flex flex-wrap gap-2"><label className="relative"><span className="sr-only">Filter by facility</span><SlidersHorizontal className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-500" /><select className="ui-input min-w-48 pl-9" value={facilityFilter} onChange={(event) => setFacilityFilter(event.target.value)}><option value="all">All facilities</option>{facilities.map((facility) => <option key={facility.id} value={facility.id}>{facility.name}</option>)}</select></label><div className="flex rounded-xl border border-slate-700 bg-slate-800 p-1"><button type="button" onClick={() => setDisplay('calendar')} className={`rounded-lg px-3 py-2 text-xs font-bold ${display === 'calendar' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}><CalendarDays className="inline h-4 w-4 sm:mr-1" /><span className="hidden sm:inline"> Calendar</span></button><button type="button" onClick={() => setDisplay('list')} className={`rounded-lg px-3 py-2 text-xs font-bold ${display === 'list' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}><List className="inline h-4 w-4 sm:mr-1" /><span className="hidden sm:inline"> List</span></button></div></div>
         </div>
 
-        {display === 'calendar' ? <div className="grid gap-0 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="overflow-x-auto p-4 sm:p-6">
+        {display === 'calendar' ? <div className="grid min-w-0 gap-0 2xl:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="min-w-0 overflow-x-auto p-4 sm:p-6">
             <div className="min-w-[680px]">
               <div className="grid grid-cols-7">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => <div key={day} className="px-2 py-2 text-center text-[10px] font-bold uppercase tracking-wider text-slate-600">{day}</div>)}</div>
               <div className="grid grid-cols-7 overflow-hidden rounded-2xl border border-slate-800">{days.map((day) => {
+                if (!day.date) return <div key={day.key} aria-hidden="true" className="min-h-28 border-b border-r border-transparent bg-transparent" />;
                 const entries = filteredReservations.filter((reservation) => reservation.date === day.key && reservation.status !== 'cancelled');
                 const blocked = availability?.[String(calendarFacilityId)]?.[day.key] || [];
                 const available = isDayAvailable(day.key, calendarFacilityId);
                 const selected = selectedDate === day.key;
-                return <button type="button" key={day.key} disabled={!isAdmin && (!day.currentMonth || day.key < today || availabilityLoading || availabilityError)} onClick={() => { setSelectedDate(day.key); if (!isAdmin && available && !isRestricted) openReservation(day.key, calendarFacilityId); }} className={`min-h-28 border-b border-r border-slate-800 p-3 text-left transition ${!available ? 'bg-red-950/30' : day.currentMonth ? 'bg-slate-900/60 hover:bg-slate-800' : 'bg-slate-950/60 text-slate-700'} ${selected ? 'ring-2 ring-inset ring-blue-500' : ''}`} aria-label={`${formatDate(day.key)}${available ? ', available' : ', unavailable'}`}><span className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${!available ? 'bg-red-950 text-red-300' : day.key === today ? 'bg-blue-600 text-white' : day.currentMonth ? 'text-slate-300' : 'text-slate-700'}`}>{day.date.getUTCDate()}</span><div className="mt-2 space-y-1">{blocked.slice(0, 2).map((range) => <span key={`${range.start}-${range.end}`} className="block truncate text-[10px] font-bold text-red-300">{displayTime(range.start)}–{displayTime(range.end)}</span>)}{entries.length > 2 && <span className="block text-[10px] font-bold text-slate-500">+{entries.length - 2} more</span>}</div></button>;
+                return <button type="button" key={day.key} disabled={!isAdmin && (!day.currentMonth || day.key < today || availabilityLoading || availabilityError)} onClick={() => { setSelectedDate(day.key); if (!isAdmin && available && !isRestricted) openReservation(day.key, calendarFacilityId); }} className={`min-h-28 border-b border-r border-slate-800 p-3 text-left transition ${!available ? 'bg-slate-100 dark:bg-slate-800/70' : 'bg-white hover:bg-slate-50 dark:bg-slate-900/60 dark:hover:bg-slate-800'} ${selected ? 'ring-2 ring-inset ring-blue-500' : ''}`} aria-label={`${formatDate(day.key)}${available ? ', available' : ', unavailable'}`}><span className={`relative flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${!available ? 'text-slate-700 dark:text-slate-200' : day.key === today ? 'bg-blue-600 text-white' : 'text-slate-700 dark:text-slate-300'}`}>{day.date.getUTCDate()}{!available && <span aria-hidden="true" className="pointer-events-none absolute left-0 top-1/2 h-[2px] w-8 -translate-y-1/2 rotate-45 rounded-full bg-red-600" />}</span><div className="mt-2 space-y-1">{blocked.slice(0, 2).map((range) => <span key={`${range.start}-${range.end}`} className="block truncate text-[10px] font-bold text-slate-600 dark:text-slate-300">{displayTime(range.start)}–{displayTime(range.end)}</span>)}{entries.length > 2 && <span className="block text-[10px] font-bold text-slate-500">+{entries.length - 2} more</span>}</div></button>;
               })}</div>
             </div>
             <p className="mobile-table-hint mt-3">Swipe horizontally to view the complete month.</p>
           </div>
-          <aside className="border-t border-slate-800 p-5 xl:border-l xl:border-t-0">
+          <aside className="min-w-0 border-t border-slate-200 p-5 2xl:border-l 2xl:border-t-0 dark:border-slate-800">
             <p className="ui-eyebrow">Selected date</p><h3 className="mt-1 text-base font-bold text-slate-100">{formatDate(selectedDate)}</h3>
             {calendarFacility && <div className="mt-4 border-b border-slate-200 pb-4"><p className="text-sm font-bold text-slate-900">{calendarFacility.name}</p><p className="mt-1 text-xs leading-5 text-slate-600">Capacity: {calendarFacility.capacity} people<br />Rate: {calendarFacility.rate}<br />Open {displayTime(calendarFacility.openTime || '08:00')} – close {displayTime(calendarFacility.closeTime || '21:00')}<br />Setup and cleanup: {Number(calendarFacility.reservationBufferMinutes ?? 60)} minutes before and after<br />{calendarFacility.guestBookable ? 'Guest and resident booking' : 'Resident booking'}</p></div>}
-            {selectedDateBusyTimes.length > 0 && <div className="mt-3 border-b border-slate-800 pb-3"><p className="text-sm font-bold text-slate-700">Unavailable, including setup and cleanup</p><ul className="mt-2 space-y-1">{selectedDateBusyTimes.map((range) => <li key={`${range.start}-${range.end}`} className="text-base font-bold text-red-700">{displayTime(range.start)} – {displayTime(range.end)}</li>)}</ul></div>}
+            {selectedDateBusyTimes.length > 0 && <div className="mt-3 border-b border-slate-200 pb-3 dark:border-slate-800"><p className="text-sm font-bold text-slate-700 dark:text-slate-300">Unavailable, including setup and cleanup</p><ul className="mt-2 space-y-1">{selectedDateBusyTimes.map((range) => <li key={`${range.start}-${range.end}`} className="text-base font-bold text-slate-600 dark:text-slate-300">{displayTime(range.start)} – {displayTime(range.end)}</li>)}</ul></div>}
             {availabilityLoading && <p className="mt-3 text-xs text-slate-500">Checking availability…</p>}
             {availabilityError && <p className="mt-3 text-xs font-semibold text-red-300">Availability could not be loaded.</p>}
             <div className="mt-4 space-y-3">{selectedReservations.map((reservation) => <ReservationCard key={reservation.id} reservation={reservation} facilities={facilities} isAdmin={isAdmin} busyId={busyId} setStatus={setStatus} />)}{selectedReservations.length === 0 && <div className="py-3"><p className="text-sm font-semibold text-slate-700">{selectedDateBusyTimes.length ? 'No reservation details for this date.' : 'No reservations for this facility and date.'}</p><p className="mt-1 text-xs leading-5 text-slate-500">{selectedDateBusyTimes.length ? 'Unavailable periods are listed above.' : 'Choose a date with an available time to request this facility.'}</p>{!isAdmin && !isRestricted && isDayAvailable(selectedDate) && <Button className="mt-3" onClick={() => openReservation(selectedDate, calendarFacilityId)}>Request this date</Button>}</div>}</div>
