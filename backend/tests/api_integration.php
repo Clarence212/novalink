@@ -184,6 +184,7 @@ expect_true(is_array($facility), 'Resident state must contain an active facility
 $reservation = $resident->postJson('/backend/api/records.php', [
     'resource' => 'reservations', 'action' => 'create', 'facilityId' => $facility['id'],
     'date' => gmdate('Y-m-d', time() + 86400), 'timeSlot' => '10:00 AM - 11:00 AM',
+    'startTime' => '10:00', 'endTime' => '11:00',
     'purpose' => 'CI reliability reservation',
 ]);
 expect_status($reservation, 201, 'Resident reservation workflow must succeed');
