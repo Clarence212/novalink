@@ -219,6 +219,15 @@ export async function apiAction(resource, action, payload = {}) {
   });
 }
 
+export async function apiUploadVehicle(payload, photo) {
+  const data = new FormData();
+  data.append('resource', 'vehicles');
+  data.append('action', 'create');
+  Object.entries(payload).forEach(([key, value]) => data.append(key, String(value)));
+  data.append('photo', photo);
+  return request('records.php', { method: 'POST', formData: data });
+}
+
 export async function apiUploadPayment({ amount, reference, proof, paymentId = null }) {
   const data = new FormData();
   data.append('resource', 'payments');

@@ -3,6 +3,7 @@ import React, {
 } from 'react';
 import {
   apiAction,
+  apiUploadVehicle,
   apiChangePassword,
   apiPrepareProfileSettings,
   apiUpdateProfileName,
@@ -493,7 +494,17 @@ export const AppProvider = ({ children }) => {
   const submitConcern = (payload) => runAction('concerns', 'create', payload, 'Concern submitted.');
   const replyToConcern = (id, message) => runAction('concerns', 'reply', { id, message }, 'Concern reply sent.');
   const updateConcernStatus = (id, status) => runAction('concerns', 'status', { id, status }, `Concern marked ${status}.`);
-  const submitVehicle = (payload) => runAction('vehicles', 'create', payload, 'Vehicle information submitted.');
+  const submitVehicle = useCallback(async (payload, photo) => {
+    try {
+      const result = await apiUploadVehicle(payload, photo);
+      if (currentUser) applyState(await apiFetchState());
+      showToast('Vehicle registration and photo submitted for review.', 'success');
+      return { success: true, ...result };
+    } catch (error) {
+      showToast(error.message || 'Vehicle registration could not be submitted.', 'warning');
+      return { success: false, message: error.message };
+    }
+  }, [applyState, currentUser, showToast]);
   const reviewVehicle = (id, status) => runAction('vehicles', 'review', { id, status }, `Vehicle ${status}.`);
   const submitStickerRenewal = (vehicleId) => runAction('stickers', 'create', { vehicleId }, 'Sticker renewal submitted.');
   const reviewStickerRenewal = (id, status) => runAction('stickers', 'review', { id, status }, `Sticker renewal ${status}.`);

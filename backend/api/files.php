@@ -75,6 +75,38 @@ try {
         exit;
     }
     $user = require_auth($pdo, ['admin', 'resident']);
+    $vehicleId = trim((string) ($_GET['vehicleId'] ?? ''));
+    if ($vehicleId !== '') {
+        if (!preg_match('/^[0-9a-f-]{36}$/i', $vehicleId)) {
+            json_response(['error' => 'Invalid vehicle photo request.'], 422);
+        }
+        $statement = $pdo->prepare(
+            'SELECT vehicle_id, homeowner_id, submitted_by_user_id, photo_data, photo_mime_type
+             FROM vehicles WHERE vehicle_id = ? LIMIT 1'
+        );
+        $statement->execute([$vehicleId]);
+        $vehicle = $statement->fetch();
+        if (!$vehicle || $vehicle['photo_data'] === null) {
+            json_response(['error' => 'Vehicle photo not found.'], 404);
+        }
+        if ($user['role'] === 'resident'
+            && (string) ($vehicle['submitted_by_user_id'] ?? '') !== (string) $user['id']
+            && !($vehicle['submitted_by_user_id'] === null
+                && !empty($user['homeownerId'])
+                && (string) $vehicle['homeowner_id'] === (string) $user['homeownerId'])) {
+            json_response(['error' => 'You do not have access to this vehicle photo.'], 403);
+        }
+        if (!in_array($vehicle['photo_mime_type'], ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            json_response(['error' => 'Vehicle photo is unavailable.'], 404);
+        }
+        header_remove('Content-Type');
+        header('Content-Type: ' . $vehicle['photo_mime_type']);
+        header('Content-Length: ' . strlen($vehicle['photo_data']));
+        header('Content-Disposition: inline; filename="vehicle-photo"');
+        header('Cache-Control: private, no-store');
+        echo $vehicle['photo_data'];
+        exit;
+    }
     if (($_GET['profile'] ?? '') === '1') {
         if ($user['role'] !== 'resident' || database_column_type($pdo, 'users', 'profile_image_path') === '') {
             json_response(['error' => 'Profile image is unavailable.'], 404);

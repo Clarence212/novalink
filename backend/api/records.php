@@ -2388,6 +2388,29 @@ try {
     if ($resource === 'vehicles') {
         if ($action === 'create') {
             $actor = require_auth($pdo, ['resident']);
+            $photo = $_FILES['photo'] ?? null;
+            if (!$photo || (int) ($photo['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+                json_response(['error' => 'A photo of your vehicle is required.'], 422);
+            }
+            if ((int) ($photo['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+                json_response(['error' => 'The vehicle photo could not be uploaded. Please choose an image no larger than 5 MB.'], 422);
+            }
+            if ((int) ($photo['size'] ?? 0) <= 0 || (int) $photo['size'] > 5_242_880) {
+                json_response(['error' => 'The vehicle photo must be no larger than 5 MB.'], 422);
+            }
+            $photoPath = (string) ($photo['tmp_name'] ?? '');
+            $photoMime = $photoPath !== '' ? (new finfo(FILEINFO_MIME_TYPE))->file($photoPath) : false;
+            $imageInfo = $photoPath !== '' ? @getimagesize($photoPath) : false;
+            if (!is_uploaded_file($photoPath)
+                || !in_array($photoMime, ['image/jpeg', 'image/png', 'image/webp'], true)
+                || !$imageInfo) {
+                json_response(['error' => 'Choose a valid JPEG, PNG, or WebP vehicle photo.'], 422);
+            }
+            $photoData = file_get_contents($photoPath);
+            if ($photoData === false || $photoData === '') {
+                json_response(['error' => 'The vehicle photo could not be read. Please choose it again.'], 422);
+            }
+            $originalName = mb_substr(basename(str_replace('\\', '/', (string) ($photo['name'] ?? 'vehicle-photo'))), 0, 255);
             $homeowner = fetch_row(
                 $pdo,
                 "SELECT hul.homeowner_id AS id
@@ -2403,13 +2426,19 @@ try {
             $id = uuid_v4();
             $insert = $pdo->prepare(
                 'INSERT INTO vehicles
-                 (vehicle_id, homeowner_id, submitted_by_user_id, vehicle_type, make_model, plate_number, color)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)'
+                 (vehicle_id, homeowner_id, submitted_by_user_id, vehicle_type, make_model, plate_number, color,
+                  photo_data, photo_mime_type, photo_original_name)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
-            $insert->execute([$id, $homeowner['id'] ?? null, $actor['id'], $type, $makeModel, $plate, $color]);
+            $insert->execute([
+                $id, $homeowner['id'] ?? null, $actor['id'], $type, $makeModel, $plate, $color,
+                $photoData, $photoMime, $originalName,
+            ]);
             audit_log($pdo, $actor['id'], 'vehicle.create', 'vehicle', $id, null, [
                 'plateNumber' => $plate,
                 'registeredAddress' => $actor['requestedAddress'] ?? null,
+                'photoMimeType' => $photoMime,
+                'photoSize' => strlen($photoData),
             ]);
             json_response(['success' => true, 'id' => $id], 201);
         }

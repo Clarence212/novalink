@@ -19,7 +19,7 @@ $requirements = [
     'homeowner_user_links' => ['homeowner_id', 'user_id', 'linked_by_user_id', 'linked_at'],
     'household_occupants' => ['occupant_id', 'homeowner_id', 'full_name', 'relationship', 'created_at'],
     'homeowner_supporting_files' => ['file_id', 'homeowner_id', 'original_name', 'stored_name', 'mime_type', 'file_size', 'uploaded_by_user_id', 'uploaded_at'],
-    'vehicles' => ['vehicle_id', 'homeowner_id', 'submitted_by_user_id', 'reviewed_by_user_id', 'vehicle_type', 'make_model', 'plate_number', 'color', 'approval_status', 'reviewed_at', 'created_at', 'updated_at'],
+    'vehicles' => ['vehicle_id', 'homeowner_id', 'submitted_by_user_id', 'reviewed_by_user_id', 'vehicle_type', 'make_model', 'plate_number', 'color', 'photo_data', 'photo_mime_type', 'photo_original_name', 'approval_status', 'reviewed_at', 'created_at', 'updated_at'],
     'vehicle_sticker_renewals' => ['renewal_id', 'vehicle_id', 'homeowner_id', 'requested_by_user_id', 'reviewed_by_user_id', 'renewal_period', 'status', 'sticker_number', 'requested_at', 'reviewed_at'],
     'facilities' => ['facility_id', 'name', 'description', 'capacity', 'rate_label', 'open_time', 'close_time', 'reservation_buffer_minutes', 'image_path', 'image_position_y', 'guest_bookable', 'is_active', 'created_at', 'updated_at'],
     'guest_profiles' => ['guest_id', 'full_name', 'email', 'contact_number', 'email_verified_at', 'created_at'],
@@ -152,6 +152,10 @@ try {
         $migration->execute(['019_unlinked_vehicle_registration']);
         if ((int) $migration->fetchColumn() !== 1) {
             $errors[] = 'missing schema migration 019_unlinked_vehicle_registration';
+        }
+        $migration->execute(['020_vehicle_registration_photos']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 020_vehicle_registration_photos';
         }
     }
 

@@ -15,6 +15,7 @@ export const VehicleManagement = () => {
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ vehicleType: 'Sedan', makeModel: '', plateNumber: '', color: '' });
+  const [photo, setPhoto] = useState(null);
   const [confirmation, setConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [vehicleSearch, setVehicleSearch] = useState('');
@@ -41,9 +42,10 @@ export const VehicleManagement = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const result = await submitVehicle(form);
+    const result = await submitVehicle(form, photo);
     if (result.success) {
       setForm({ vehicleType: 'Sedan', makeModel: '', plateNumber: '', color: '' });
+      setPhoto(null);
       setShowForm(false);
     }
   };
@@ -113,6 +115,12 @@ export const VehicleManagement = () => {
               <input type="text" required value={form.color} onChange={e => setForm({ ...form, color: e.target.value })}
                 placeholder="e.g. White" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
             </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="vehicle-photo" className="mb-2 block text-base font-bold text-slate-700">Photo of your vehicle <span className="text-red-700">*</span></label>
+              <input id="vehicle-photo" type="file" required accept="image/jpeg,image/png,image/webp" onChange={event => setPhoto(event.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 file:mr-4 file:rounded-lg file:border-0 file:bg-blue-50 file:px-4 file:py-2 file:font-bold file:text-blue-800" />
+              <p className="mt-2 text-sm text-slate-600">JPEG, PNG, or WebP · max 5 MB. Saved with the registration so you and NHAI can review it later.</p>
+            </div>
             <div className="flex flex-wrap gap-3 pt-1 sm:col-span-2">
               <button type="submit" className="min-h-12 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white transition hover:bg-blue-800">Submit for review</button>
               <button type="button" onClick={() => setShowForm(false)} className="min-h-12 rounded-xl border border-slate-300 bg-white px-5 py-3 text-base font-bold text-slate-700 transition hover:bg-slate-50">Cancel</button>
@@ -124,12 +132,13 @@ export const VehicleManagement = () => {
       {}
       {!isAdmin ? <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="ui-eyebrow">Vehicle registry</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">Registered vehicles</h2></div><span className="rounded-full border border-blue-100 bg-white px-4 py-2 text-base font-bold text-blue-800">{displayedVehicles.length} {displayedVehicles.length === 1 ? 'vehicle' : 'vehicles'}</span></div>
-        {displayedVehicles.length === 0 ? <div className="resident-feature-panel"><EmptyState icon={Car} title={myVehicles.length === 0 ? 'No vehicles on record' : 'No matching vehicles'} description={myVehicles.length === 0 ? 'Add your first vehicle. The HOA will review it before sticker renewal is available.' : 'Try a different name, plate, make, model, or address.'} action={myVehicles.length === 0 && <button type="button" onClick={() => setShowForm(true)} className="rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white">Add vehicle</button>} /></div> : <div className="grid gap-4 xl:grid-cols-2">{displayedVehicles.map((vehicle) => <article key={vehicle.id} className="resident-feature-panel overflow-hidden p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-4"><span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Car className="h-7 w-7" /></span><div><h3 className="text-xl font-extrabold text-slate-950">{vehicle.makeModel || vehicle.vehicleType || 'Vehicle'}</h3><p className="mt-1 text-base text-slate-600">{vehicle.vehicleType}</p></div></div>{statusBadge(vehicle.approvalStatus)}</div><div className="mt-5 grid gap-3 pt-1 sm:grid-cols-3"><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Plate number</p><p className="mt-1 font-mono text-lg font-extrabold tracking-wide text-slate-900">{vehicle.plateNumber}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Color</p><p className="mt-1 text-lg font-semibold text-slate-900">{vehicle.color || '—'}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Sticker</p><p className="mt-1 text-base font-semibold text-slate-700">{vehicle.approvalStatus === 'approved' ? (vehicle.homeownerId ? 'Eligible for renewal' : 'Available after account linking') : vehicle.approvalStatus === 'rejected' ? 'Update registration' : 'Available after approval'}</p></div></div></article>)}</div>}
+        {displayedVehicles.length === 0 ? <div className="resident-feature-panel"><EmptyState icon={Car} title={myVehicles.length === 0 ? 'No vehicles on record' : 'No matching vehicles'} description={myVehicles.length === 0 ? 'Add your first vehicle. The HOA will review it before sticker renewal is available.' : 'Try a different name, plate, make, model, or address.'} action={myVehicles.length === 0 && <button type="button" onClick={() => setShowForm(true)} className="rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white">Add vehicle</button>} /></div> : <div className="grid gap-4 xl:grid-cols-2">{displayedVehicles.map((vehicle) => <article key={vehicle.id} className="resident-feature-panel overflow-hidden p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-4"><span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Car className="h-7 w-7" /></span><div><h3 className="text-xl font-extrabold text-slate-950">{vehicle.makeModel || vehicle.vehicleType || 'Vehicle'}</h3><p className="mt-1 text-base text-slate-600">{vehicle.vehicleType}</p></div></div>{statusBadge(vehicle.approvalStatus)}</div>{vehicle.photoPath && <a href={vehicle.photoPath} target="_blank" rel="noreferrer" className="mt-5 inline-block" aria-label={`View photo of ${vehicle.makeModel || 'vehicle'}`}><img src={vehicle.photoPath} alt={`Registered ${vehicle.makeModel || vehicle.vehicleType}`} loading="lazy" className="h-44 w-full rounded-xl border border-slate-200 object-cover sm:w-72" /></a>}<div className="mt-5 grid gap-3 pt-1 sm:grid-cols-3"><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Plate number</p><p className="mt-1 font-mono text-lg font-extrabold tracking-wide text-slate-900">{vehicle.plateNumber}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Color</p><p className="mt-1 text-lg font-semibold text-slate-900">{vehicle.color || '—'}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Sticker</p><p className="mt-1 text-base font-semibold text-slate-700">{vehicle.approvalStatus === 'approved' ? (vehicle.homeownerId ? 'Eligible for renewal' : 'Available after account linking') : vehicle.approvalStatus === 'rejected' ? 'Update registration' : 'Available after approval'}</p></div></div></article>)}</div>}
       </section> : <div className="resident-feature-panel overflow-hidden">
         <table data-responsive-table="true" className="w-full min-w-[850px] text-xs">
           <thead>
             <tr className="text-left text-[10px] text-slate-500 uppercase tracking-wider border-b border-slate-700">
               {isAdmin && <th className="px-5 py-3">Resident / address</th>}
+              {isAdmin && <th className="px-5 py-3">Photo</th>}
               <th className="px-5 py-3">Type</th>
               <th className="px-5 py-3">Make / Model</th>
               <th className="px-5 py-3">Plate Number</th>
@@ -144,6 +153,7 @@ export const VehicleManagement = () => {
               return (
                 <tr key={v.id} className="hover:bg-slate-700/30 transition">
                   {isAdmin && <td data-label="Homeowner" className="px-5 py-3 text-slate-300 font-medium"><span>{v.residentName || homeowner?.ownerName || 'Resident'}</span><span className="mt-1 block text-xs font-normal text-slate-400">{v.registeredAddress || (homeowner ? `${homeowner.blockLot}, ${homeowner.street}` : 'Address not on file')}</span></td>}
+                  {isAdmin && <td data-label="Photo" className="px-5 py-3">{v.photoPath && <a href={v.photoPath} target="_blank" rel="noreferrer" aria-label={`View photo of ${v.makeModel}`}><img src={v.photoPath} alt={`Registered ${v.makeModel || v.vehicleType}`} loading="lazy" className="h-16 w-24 rounded-lg border border-slate-600 object-cover" /></a>}</td>}
                   <td data-label="Type" className="px-5 py-3 text-slate-400">{v.vehicleType}</td>
                   <td data-label="Make / model" className="px-5 py-3 text-slate-300 font-medium">{v.makeModel}</td>
                   <td data-label="Plate number" className="px-5 py-3 text-slate-200 font-mono">{v.plateNumber}</td>
@@ -167,7 +177,7 @@ export const VehicleManagement = () => {
               );
             })}
             {displayedVehicles.length === 0 && (
-              <tr><td colSpan={isAdmin ? 7 : 5}><EmptyState icon={Car} title={myVehicles.length === 0 ? 'No vehicles on record' : 'No matching vehicle records'} description={myVehicles.length === 0 ? 'New resident submissions will appear here for review.' : 'Try a resident name, email, address, plate number, make, or model.'} /></td></tr>
+              <tr><td colSpan={isAdmin ? 8 : 5}><EmptyState icon={Car} title={myVehicles.length === 0 ? 'No vehicles on record' : 'No matching vehicle records'} description={myVehicles.length === 0 ? 'New resident submissions will appear here for review.' : 'Try a resident name, email, address, plate number, make, or model.'} /></td></tr>
             )}
           </tbody>
         </table>

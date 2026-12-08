@@ -278,6 +278,9 @@ function fetch_vehicles(PDO $pdo, ?string $homeownerId = null, ?string $resident
                 COALESCE(u.requested_address, NULLIF(CONCAT_WS(', ', h.block_lot, h.street), '')) AS registeredAddress,
                 v.reviewed_by_user_id AS reviewedBy, v.vehicle_type AS vehicleType, v.make_model AS makeModel,
                 v.plate_number AS plateNumber, v.color, v.approval_status AS approvalStatus,
+                CASE WHEN v.photo_data IS NOT NULL
+                     THEN CONCAT('/backend/api/files.php?vehicleId=', v.vehicle_id)
+                     ELSE NULL END AS photoPath,
                 v.created_at AS createdAt, v.reviewed_at AS reviewedAt
          FROM vehicles v
          LEFT JOIN users u ON u.user_id = v.submitted_by_user_id
