@@ -181,12 +181,20 @@ expect_status($newResident->login('newresident@example.test', 'NewResidentReliab
 
 $facility = ($residentState['json']['state']['facilities'] ?? [])[0] ?? null;
 expect_true(is_array($facility), 'Resident state must contain an active facility');
-$reservation = $resident->postJson('/backend/api/records.php', [
+$reservationProofPath = tempnam(sys_get_temp_dir(), 'novalink-ci-reservation-proof-');
+if ($reservationProofPath === false) {
+    throw new RuntimeException('Could not create a reservation proof fixture.');
+}
+file_put_contents($reservationProofPath, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', true));
+$reservation = $resident->postMultipart('/backend/api/records.php', [
     'resource' => 'reservations', 'action' => 'create', 'facilityId' => $facility['id'],
     'date' => gmdate('Y-m-d', time() + 86400), 'timeSlot' => '10:00 AM - 11:00 AM',
     'startTime' => '10:00', 'endTime' => '11:00',
+    'depositAmount' => '500.00', 'paymentReference' => 'CI-RESERVATION-' . bin2hex(random_bytes(6)),
+    'proof' => new CURLFile($reservationProofPath, 'image/png', 'reservation-proof.png'),
     'purpose' => 'CI reliability reservation',
 ]);
+@unlink($reservationProofPath);
 expect_status($reservation, 201, 'Resident reservation workflow must succeed');
 
 $proofPath = tempnam(sys_get_temp_dir(), 'novalink-ci-proof-');
