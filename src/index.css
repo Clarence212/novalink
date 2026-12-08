@@ -86,6 +86,16 @@
 .facility-reservation-page { color-scheme: light; color: #0f172a; }
 .facility-reservation-page .ui-surface,
 .facility-reservation-page .ui-modal { background: #ffffff !important; border-color: #cbd5e1 !important; color: #0f172a !important; }
+.facility-reservation-page .reservation-form-scrollbar {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+}
+.facility-reservation-page .reservation-form-scrollbar::-webkit-scrollbar { width: 10px; }
+.facility-reservation-page .reservation-form-scrollbar::-webkit-scrollbar-track { margin-block: .75rem; border-radius: 999px; background: #f1f5f9; }
+.facility-reservation-page .reservation-form-scrollbar::-webkit-scrollbar-thumb { border: 2px solid #f1f5f9; border-radius: 999px; background: #94a3b8; }
+.facility-reservation-page .reservation-form-scrollbar::-webkit-scrollbar-thumb:hover { background: #64748b; }
 .facility-reservation-page .ui-input { background: #ffffff !important; border-color: #b9c6d6 !important; color: #0f172a !important; }
 .facility-reservation-page .ui-label { color: #334155 !important; }
 .facility-reservation-page .ui-eyebrow { color: #1d4ed8 !important; }
@@ -777,6 +787,10 @@ button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: no
   background: #1e293b !important;
   color: #e2e8f0 !important;
 }
+.portal-dark-theme .facility-reservation-page .reservation-form-scrollbar { scrollbar-color: #64748b #1e293b; }
+.portal-dark-theme .facility-reservation-page .reservation-form-scrollbar::-webkit-scrollbar-track { background: #1e293b; }
+.portal-dark-theme .facility-reservation-page .reservation-form-scrollbar::-webkit-scrollbar-thumb { border-color: #1e293b; background: #64748b; }
+.portal-dark-theme .facility-reservation-page .reservation-form-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 .portal-dark-theme .facility-reservation-page .ui-input,
 .portal-dark-theme .facility-reservation-page input,
 .portal-dark-theme .facility-reservation-page select,

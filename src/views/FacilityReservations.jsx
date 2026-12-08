@@ -426,9 +426,9 @@ export const FacilityReservations = () => {
         </div> : <ReservationTable reservations={filteredReservations} facilities={facilities} isAdmin={isAdmin} busyId={busyId} setStatus={setStatus} />}
       </section>
 
-      {showForm && <div className="ui-modal-backdrop"><form onSubmit={handleSubmit} className="ui-modal max-h-[92vh] max-w-6xl overflow-y-auto p-6 sm:p-8" role="dialog" aria-modal="true" aria-labelledby="reservation-form-title">
+      {showForm && <div className="ui-modal-backdrop"><form onSubmit={handleSubmit} className="ui-modal reservation-form-scrollbar max-h-[calc(100dvh-2rem)] max-w-[90rem] overflow-y-auto p-6 sm:p-8" role="dialog" aria-modal="true" aria-labelledby="reservation-form-title">
         <div className="flex items-start justify-between gap-4"><div><p className="ui-eyebrow">Reservation request</p><h2 id="reservation-form-title" className="mt-1 text-2xl font-bold text-slate-100">Choose an available schedule</h2><p className="mt-1 text-base text-slate-500">Your request remains pending until an administrator approves it.</p></div><button type="button" onClick={() => setShowForm(false)} className="rounded-xl p-2 text-slate-500 hover:bg-slate-800 hover:text-white" aria-label="Close reservation form"><X className="h-5 w-5" /></button></div>
-        <div className="mt-7 grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(22rem,0.85fr)]">
+        <div className="mt-7 grid gap-8 lg:grid-cols-2">
           <section className="space-y-5">
             <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2">
               <label><span className="ui-label text-base">Facility <span className="text-red-400">*</span></span><select required className="ui-input min-h-14 text-base" value={form.facilityId} onChange={(event) => { setTimeAdjustmentMessage(''); setForm({ ...form, facilityId: event.target.value, startTime: '', endTime: '' }); }}>{facilities.filter((facility) => facility.isActive).map((facility) => <option key={facility.id} value={facility.id}>{facility.name} · {facility.rate}</option>)}</select></label>

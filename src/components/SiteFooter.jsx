@@ -16,7 +16,6 @@ export const SiteFooter = () => {
             <img src="/NHAI_Insignia.png" alt="" className="h-10 w-10 rounded-full bg-white object-contain p-0.5" aria-hidden="true" />
             <div>
               <p className="text-sm font-bold text-white">NovaLink Portal</p>
-              <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-blue-400">Public Beta</p>
             </div>
           </div>
           <p className="mt-4 text-xs leading-5">© {year} Novaville Homeowners' Association, Inc.</p>
