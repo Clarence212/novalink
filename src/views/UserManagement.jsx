@@ -123,6 +123,15 @@ export const UserManagement = () => {
   } = useApp();
   const safeUsers = Array.isArray(users) ? users : [];
   const safeHomeowners = Array.isArray(homeowners) ? homeowners : [];
+  const getLinkableResidentAccounts = (excludeUserId = '', currentHomeownerId = '') => safeUsers.filter((account) => {
+    if (account.role !== 'resident' || account.id === excludeUserId || !account.homeownerId || !['active', 'inactive'].includes(account.status)) return false;
+    const homeowner = safeHomeowners.find((item) => item.id === account.homeownerId);
+    return homeowner && (Number(homeowner.linkedUserCount || 0) < 2 || homeowner.id === currentHomeownerId);
+  });
+  const residentAccountLabel = (account) => {
+    const homeowner = safeHomeowners.find((item) => item.id === account.homeownerId);
+    return `${account.fullName} · ${account.email} — ${account.requestedAddress || homeownerAddress(homeowner)}`;
+  };
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -130,6 +139,7 @@ export const UserManagement = () => {
   const [editingUser, setEditingUser] = useState(null);
   const [approvingUser, setApprovingUser] = useState(null);
   const [approvalHomeownerId, setApprovalHomeownerId] = useState('');
+  const [approvalResidentId, setApprovalResidentId] = useState('');
   const [newHouseholdBlockLot, setNewHouseholdBlockLot] = useState('');
   const [newHouseholdStreet, setNewHouseholdStreet] = useState('');
   const [newHouseholdContactNumber, setNewHouseholdContactNumber] = useState('');
@@ -143,9 +153,9 @@ export const UserManagement = () => {
   const [removingUser, setRemovingUser] = useState(null);
   const [removeConfirmEmail, setRemoveConfirmEmail] = useState('');
   const [newUserData, setNewUserData] = useState({
-    fullName: '', email: '', password: '', role: 'admin', homeownerId: '',
+    fullName: '', email: '', password: '', role: 'admin', homeownerId: '', linkedResidentId: '',
   });
-  const [editData, setEditData] = useState({ fullName: '', email: '', role: 'resident', homeownerId: '' });
+  const [editData, setEditData] = useState({ fullName: '', email: '', role: 'resident', homeownerId: '', linkedResidentId: '' });
 
   const withBusy = async (key, operation) => {
     if (busyAction) return { success: false };
@@ -159,15 +169,18 @@ export const UserManagement = () => {
 
   const openResidentApproval = (user, suggestedHomeowner = null) => {
     setApprovingUser(user);
-    const suggestedAvailable = suggestedHomeowner && Number(suggestedHomeowner.linkedUserCount || 0) < 2;
+    const linkableAccounts = getLinkableResidentAccounts(user.id);
+    const suggestedAccount = suggestedHomeowner
+      ? linkableAccounts.find((account) => account.homeownerId === suggestedHomeowner.id)
+      : null;
     const requestedAddress = String(user.requestedAddress || '').trim();
     const addressSeparator = requestedAddress.lastIndexOf(',');
     const addressParts = addressSeparator < 0
       ? [requestedAddress, '']
       : [requestedAddress.slice(0, addressSeparator).trim(), requestedAddress.slice(addressSeparator + 1).trim()];
-    setApprovalHomeownerId(suggestedAvailable
-      ? suggestedHomeowner.id
-      : !suggestedHomeowner && user.residencyType !== 'renter' ? '__create__' : '');
+    const createFirstHousehold = !suggestedHomeowner && user.residencyType !== 'renter';
+    setApprovalResidentId(suggestedAccount?.id || (createFirstHousehold ? '__create__' : ''));
+    setApprovalHomeownerId(suggestedAccount?.homeownerId || (createFirstHousehold ? '__create__' : ''));
     setNewHouseholdBlockLot(addressParts.shift() || '');
     setNewHouseholdStreet(addressParts.join(', '));
     setNewHouseholdContactNumber('');
@@ -193,9 +206,14 @@ export const UserManagement = () => {
   const handleCreateSubmit = async (event) => {
     event.preventDefault();
     if (!newUserData.fullName || !newUserData.email) return;
-    const result = await withBusy('create', () => createUserAccount(newUserData));
+    const linkedResident = getLinkableResidentAccounts().find((account) => account.id === newUserData.linkedResidentId);
+    if (newUserData.role === 'resident' && !linkedResident) return;
+    const result = await withBusy('create', () => createUserAccount({
+      ...newUserData,
+      homeownerId: newUserData.role === 'resident' ? linkedResident.homeownerId : '',
+    }));
     if (result.success) {
-      setNewUserData({ fullName: '', email: '', password: '', role: 'admin', homeownerId: '' });
+      setNewUserData({ fullName: '', email: '', password: '', role: 'admin', homeownerId: '', linkedResidentId: '' });
       setShowCreateModal(false);
     }
   };
@@ -204,7 +222,17 @@ export const UserManagement = () => {
     if (!user) return;
     setEditingUser(user);
     setRoleChangeConfirmed(false);
-    setEditData({ fullName: user.fullName || '', email: user.email || '', role: user.role || 'resident', homeownerId: user.homeownerId || suggestedHomeownerId });
+    const linkableAccounts = getLinkableResidentAccounts(user.id, user.homeownerId || '');
+    const linkedAccount = linkableAccounts.find((account) => account.homeownerId === user.homeownerId);
+    const suggestedAccount = linkableAccounts.find((account) => account.homeownerId === suggestedHomeownerId);
+    const linkedResidentId = linkedAccount?.id || (user.homeownerId ? '__self__' : suggestedAccount?.id || '');
+    setEditData({
+      fullName: user.fullName || '',
+      email: user.email || '',
+      role: user.role || 'resident',
+      homeownerId: user.homeownerId || suggestedAccount?.homeownerId || '',
+      linkedResidentId,
+    });
   };
 
   const handleEditSubmit = async (event) => {
@@ -213,8 +241,9 @@ export const UserManagement = () => {
     const changed = editData.role !== editingUser.role;
     const linkChanged = editData.role === 'resident' && (editData.homeownerId || '') !== (editingUser.homeownerId || '');
     if ((changed || linkChanged) && !roleChangeConfirmed) return;
+    const { linkedResidentId, ...editPayload } = editData;
     const result = await withBusy(`edit-${editingUser.id}`, () => editUser(editingUser.id, {
-      ...editData,
+      ...editPayload,
       confirmRoleChange: changed && roleChangeConfirmed,
       confirmAccessChange: linkChanged && roleChangeConfirmed,
     }));
@@ -272,9 +301,15 @@ export const UserManagement = () => {
   const approvalDetailsReady = !creatingNewHousehold || Boolean(
     newHouseholdBlockLot.trim() && newHouseholdStreet.trim()
   );
-  const canApproveResidentRegistration = Boolean(approvalHomeownerId && approvalDetailsReady);
-  const approvalHasHouseholdMatch = approvingUser
+  const canApproveResidentRegistration = Boolean(approvalResidentId && approvalHomeownerId && approvalDetailsReady);
+  const approvalLinkableAccounts = approvingUser ? getLinkableResidentAccounts(approvingUser.id) : [];
+  const approvalAddressMatchExists = approvingUser
     ? possibleHouseholdMatches(approvingUser, safeHomeowners).length > 0
+    : false;
+  const approvalHasHouseholdMatch = approvingUser
+    ? possibleHouseholdMatches(approvingUser, safeHomeowners).some(({ homeowner }) =>
+      approvalLinkableAccounts.some((account) => account.homeownerId === homeowner.id)
+    )
     : false;
 
   return (
@@ -325,10 +360,13 @@ export const UserManagement = () => {
               const rowBusy = Boolean(busyAction && user?.id && busyAction.endsWith(String(user.id)));
               const householdMatches = user.role === 'resident' ? possibleHouseholdMatches(user, safeHomeowners) : [];
               const suggestedHousehold = householdMatches[0]?.homeowner || null;
+              const linkedResident = user.role === 'resident' && user.homeownerId
+                ? safeUsers.find((account) => account.id !== user.id && account.role === 'resident' && account.homeownerId === user.homeownerId)
+                : null;
               return (
                 <tr key={user.id} className="hover:bg-slate-700/30 transition align-top">
                   <td data-label="Account" className="px-5 py-4"><p className="font-medium text-slate-200">{user.fullName}</p><p className="text-slate-500 mt-1">{user.email}</p><div className="flex gap-1.5 mt-2">{roleBadge(user.role)}{statusBadge(user.status)}</div></td>
-                  <td data-label="Access" className="px-5 py-4 text-slate-400 space-y-1.5"><p>{user.homeownerId ? 'Shared address group assigned' : user.role === 'resident' ? 'No shared address group' : 'Personnel account'}</p>{user.requestedAddress && <><p className="text-slate-500">Registered address: {user.requestedAddress}</p><p>Applying as: <strong className="capitalize text-slate-300">{user.residencyType || 'homeowner'}</strong></p>{user.residencyType === 'renter' && <p>Homeowner: {user.requestedOwnerName} · {user.requestedOwnerEmail}</p>}</>}{suggestedHousehold && !user.homeownerId && <div className="mt-2 max-w-xs border-l-2 border-amber-400 bg-amber-950/30 px-2.5 py-2 text-[10px] leading-4 text-amber-200"><p className="font-bold">Possible match for this address</p><p>{suggestedHousehold.ownerName} — {homeownerAddress(suggestedHousehold)}</p>{suggestedHousehold.linkedUserCount > 0 && <p className="mt-1 text-amber-300">Already shared by {suggestedHousehold.linkedUserCount} account{suggestedHousehold.linkedUserCount === 1 ? '' : 's'}.</p>}</div>}<p>Approved: {formatDateTime(user.approvedAt)}</p>{user.approvedByName && <p className="text-slate-500">By {user.approvedByName}</p>}</td>
+                  <td data-label="Access" className="px-5 py-4 text-slate-400 space-y-1.5"><p>{user.homeownerId ? linkedResident ? `Linked to ${linkedResident.fullName}` : 'First resident account at this address' : user.role === 'resident' ? 'No resident account linked' : 'Personnel account'}</p>{user.requestedAddress && <><p className="text-slate-500">Registered address: {user.requestedAddress}</p><p>Applying as: <strong className="capitalize text-slate-300">{user.residencyType || 'homeowner'}</strong></p>{user.residencyType === 'renter' && <p>Homeowner: {user.requestedOwnerName} · {user.requestedOwnerEmail}</p>}</>}{linkedResident && <p className="text-slate-500">Shares dues with: {linkedResident.fullName}</p>}{suggestedHousehold && !user.homeownerId && <div className="mt-2 max-w-xs border-l-2 border-amber-400 bg-amber-950/30 px-2.5 py-2 text-[10px] leading-4 text-amber-200"><p className="font-bold">Possible match for this address</p><p>{suggestedHousehold.ownerName} — {homeownerAddress(suggestedHousehold)}</p>{suggestedHousehold.linkedUserCount > 0 && <p className="mt-1 text-amber-300">Already shared by {suggestedHousehold.linkedUserCount} account{suggestedHousehold.linkedUserCount === 1 ? '' : 's'}.</p>}</div>}<p>Approved: {formatDateTime(user.approvedAt)}</p>{user.approvedByName && <p className="text-slate-500">By {user.approvedByName}</p>}</td>
                   <td data-label="Security" className="px-5 py-4 space-y-1.5"><p className={user.emailVerified ? 'text-emerald-400' : 'text-amber-400'}>{user.emailVerified ? 'Email verified' : 'Email verification required'}</p>{locked ? <p className="text-red-400">Locked until {formatDateTime(user.lockedUntil)}</p> : <p className="text-slate-500">Failed attempts: {user.failedLoginAttempts || 0}</p>}{user.forcePasswordChange && <p className="text-amber-400">Password change required</p>}</td>
                   <td data-label="Recent activity" className="px-5 py-4 text-slate-400 space-y-1.5"><p>Last login: {formatDateTime(user.lastLoginAt)}</p><p>Created: {formatDateTime(user.createdAt)}</p></td>
                   <td data-label="Actions" className="px-5 py-4">
@@ -336,7 +374,7 @@ export const UserManagement = () => {
                       {user.status === 'pending' && user.role === 'resident' && <ActionButton title="Review email, address, and household details, then approve in one action" disabled={rowBusy || !user.emailVerified} onClick={() => openResidentApproval(user, suggestedHousehold)} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Review & approve</ActionButton>}
                       {user.status === 'pending' && user.role !== 'resident' && <ActionButton title="Approve this account" disabled={rowBusy} onClick={() => withBusy(`approve-${user.id}`, () => approveUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><CheckCircle className="w-3 h-3" /> Approve account</ActionButton>}
                       {user.status === 'pending' && <ActionButton title="Reject this account and record a reason" disabled={rowBusy} onClick={() => requestConfirmation({ key: `reject-${user.id}`, title: `Reject ${user.fullName}?`, description: 'This account will not be able to sign in or complete registration.', impact: 'The decision is reversible by reactivating the account, and the reason is recorded in its audit history.', confirmLabel: 'Reject account', requireReason: true, operation: (reason) => rejectUser(user.id, reason) })} className="bg-red-600/70 hover:bg-red-600"><XCircle className="w-3 h-3" /> Reject account</ActionButton>}
-                      {user.status !== 'archived' && <ActionButton title={user.role === 'resident' && !user.homeownerId ? user.requestedAddress ? 'Edit account to assign the household record matching the address entered during registration.' : 'Edit account to assign this resident to the correct household record.' : 'Change account details or role'} disabled={rowBusy} onClick={() => handleEditOpen(user, !user.homeownerId ? suggestedHousehold?.id || '' : '')} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> Edit account</ActionButton>}
+                      {user.status !== 'archived' && <ActionButton title={user.role === 'resident' && !user.homeownerId ? user.requestedAddress ? 'Edit account to link this resident to another approved account at the registered address.' : 'Edit account to link this resident to an existing resident account.' : 'Change account details or role'} disabled={rowBusy} onClick={() => handleEditOpen(user, !user.homeownerId ? suggestedHousehold?.id || '' : '')} className="bg-blue-600/70 hover:bg-blue-600"><Edit2 className="w-3 h-3" /> Edit account</ActionButton>}
                       {(user.status === 'inactive' || user.status === 'rejected') && <ActionButton title="Allow this account to sign in again" disabled={rowBusy} onClick={() => withBusy(`reactivate-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-600/70 hover:bg-emerald-600"><UserCheck className="w-3 h-3" /> Reactivate account</ActionButton>}
                       {user.status === 'archived' && !user.anonymizedAt && <ActionButton title="Restore this archived account" disabled={rowBusy} onClick={() => withBusy(`restore-${user.id}`, () => reactivateUser(user.id))} className="bg-emerald-700 hover:bg-emerald-600"><RotateCcw className="w-3 h-3" /> Restore account</ActionButton>}
                       {accountLifecycleReady && user.status === 'archived' && !user.anonymizedAt && <ActionButton title="Replace personal details with anonymized values" disabled={rowBusy} onClick={() => { setAnonymizingUser(user); setAnonymizeEmail(''); }} className="bg-red-800 hover:bg-red-700"><Eraser className="w-3 h-3" /> Anonymize account</ActionButton>}
@@ -359,8 +397,8 @@ export const UserManagement = () => {
             <button type="button" onClick={() => setShowCreateModal(false)} className="absolute top-5 right-5 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
             <div><h3 className="text-lg font-bold text-slate-100 flex items-center gap-2"><UserPlus className="w-5 h-5 text-blue-400" /> Create System Account</h3><p className="text-xs text-slate-400 mt-1">The initial password must be shared privately and changed at first sign-in.</p></div>
             <form onSubmit={handleCreateSubmit} className="space-y-4">
-              <label className="block text-xs font-semibold text-slate-300">Account Role<select value={newUserData.role} onChange={(event) => setNewUserData({ ...newUserData, role: event.target.value, homeownerId: event.target.value === 'resident' ? newUserData.homeownerId : '' })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500"><option value="admin">NHAI Administrator</option><option value="security">Security Personnel</option><option value="resident">Resident Homeowner</option></select></label>
-              {newUserData.role === 'resident' && <label className="block text-xs font-semibold text-slate-300">Household Master Record <span className="font-normal text-slate-500">(optional)</span><select value={newUserData.homeownerId} onChange={(event) => setNewUserData({ ...newUserData, homeownerId: event.target.value })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500"><option value="">No linked household</option>{homeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id}>{homeowner.ownerName} — {homeownerAddress(homeowner)} ({homeowner.linkedUserCount || 0} linked)</option>)}</select><span className="mt-1.5 block text-[10px] font-normal leading-4 text-slate-500">Several household members may share the same master record.</span></label>}
+              <label className="block text-xs font-semibold text-slate-300">Account Role<select value={newUserData.role} onChange={(event) => setNewUserData({ ...newUserData, role: event.target.value, homeownerId: '', linkedResidentId: '' })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500"><option value="admin">NHAI Administrator</option><option value="security">Security Personnel</option><option value="resident">Resident Homeowner</option></select></label>
+              {newUserData.role === 'resident' && <label className="block text-xs font-semibold text-slate-300">Link to an existing resident account<select required value={newUserData.linkedResidentId} onChange={(event) => { const account = getLinkableResidentAccounts().find((item) => item.id === event.target.value); setNewUserData({ ...newUserData, linkedResidentId: event.target.value, homeownerId: account?.homeownerId || '' }); }} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500"><option value="">Choose the first resident at this address</option>{getLinkableResidentAccounts().map((account) => <option key={account.id} value={account.id}>{residentAccountLabel(account)}</option>)}</select><span className="mt-1.5 block text-[10px] font-normal leading-4 text-slate-500">This new account will share the selected resident’s dues. Use resident registration and approval for the first account at a home.</span></label>}
               <label className="block text-xs font-semibold text-slate-300">Full Name<input type="text" required value={newUserData.fullName} onChange={(event) => setNewUserData({ ...newUserData, fullName: event.target.value })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500" /></label>
               <label className="block text-xs font-semibold text-slate-300">Email Address<input type="email" required value={newUserData.email} onChange={(event) => setNewUserData({ ...newUserData, email: event.target.value })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500" /></label>
               <label className="block text-xs font-semibold text-slate-300">Initial Password<input type="password" required minLength={12} maxLength={128} pattern="(?=.*[A-Za-z])(?=.*\d).{12,128}" autoComplete="new-password" value={newUserData.password} onChange={(event) => setNewUserData({ ...newUserData, password: event.target.value })} className="mt-1 w-full px-3.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-blue-500" /></label>
@@ -374,7 +412,7 @@ export const UserManagement = () => {
         <div className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-slate-950/80 p-3 backdrop-blur-sm sm:items-center sm:p-5">
           <section className="my-auto max-h-[90dvh] w-full max-w-3xl space-y-5 overflow-y-auto rounded-3xl border border-slate-200 bg-white p-4 text-slate-900 shadow-2xl sm:p-6 lg:p-8" role="dialog" aria-modal="true" aria-labelledby="resident-approval-title">
             <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0"><h2 id="resident-approval-title" className="text-xl font-extrabold sm:text-2xl">Review resident registration</h2><p className="mt-1 max-w-2xl text-sm text-slate-600">Review the verified email and registered address. Match the applicant to the shared address group, then approve the account.</p></div>
+              <div className="min-w-0"><h2 id="resident-approval-title" className="text-xl font-extrabold sm:text-2xl">Review resident registration</h2><p className="mt-1 max-w-2xl text-sm text-slate-600">Review the verified email and registered address. Select the first resident account at this address so both accounts can share its dues.</p></div>
               <button type="button" onClick={() => setApprovingUser(null)} className="shrink-0 rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="Close review"><X className="h-5 w-5" /></button>
             </div>
             <div className="grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-slate-100 p-4 sm:grid-cols-2 sm:p-5">
@@ -388,17 +426,23 @@ export const UserManagement = () => {
               {approvingUser.residencyType === 'renter' && <div className="min-w-0 sm:col-span-2"><span className="block text-xs font-bold uppercase tracking-wide text-slate-600">Homeowner supplied by renter</span><strong className="mt-1 block break-words text-slate-900">{approvingUser.requestedOwnerName} · {approvingUser.requestedOwnerEmail}</strong></div>}
             </div>
             <form onSubmit={approveResidentRegistration} className="space-y-5">
-              <label className="block text-sm font-bold text-slate-800">Choose the shared address group
-                <select required value={approvalHomeownerId} onChange={(event) => setApprovalHomeownerId(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none">
-                  <option value="">Choose the existing record for this address</option>
-                  {approvingUser.residencyType !== 'renter' && <option value="__create__">Create a shared address group (first account here)</option>}
-                  {safeHomeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id} disabled={Number(homeowner.linkedUserCount || 0) >= 2}>{homeowner.ownerName} — {homeownerAddress(homeowner)} · {homeowner.linkedUserCount || 0}/2 accounts · {homeowner.email}</option>)}
+              <label className="block text-sm font-bold text-slate-800">Link to another resident account
+                <select required value={approvalResidentId} onChange={(event) => {
+                  const value = event.target.value;
+                  const account = approvalLinkableAccounts.find((item) => item.id === value);
+                  setApprovalResidentId(value);
+                  setApprovalHomeownerId(value === '__create__' ? '__create__' : account?.homeownerId || '');
+                }} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none">
+                  <option value="">Choose the first resident account at this address</option>
+                  {approvingUser.residencyType !== 'renter' && !approvalAddressMatchExists && <option value="__create__">This is the first account at this address</option>}
+                  {approvalLinkableAccounts.map((account) => <option key={account.id} value={account.id}>{residentAccountLabel(account)} · {safeHomeowners.find((item) => item.id === account.homeownerId)?.linkedUserCount || 0}/2 accounts</option>)}
                 </select>
-                {approvingUser.residencyType === 'renter' && !approvalHasHouseholdMatch && <span className="mt-2 block text-sm font-normal leading-5 text-amber-800">No matching homeowner record was found. Add the homeowner’s master record under Homeowners’ Records first, then return here to approve the renter.</span>}
-                {approvingUser.residencyType !== 'renter' && !approvalHasHouseholdMatch && <span className="mt-2 block text-sm font-normal leading-5 text-slate-600">No account is grouped at this address yet. For the first account here, create a shared address group; a second resident account at the same address can be assigned to it later. The group and approval will be saved together.</span>}
+                {approvingUser.residencyType === 'renter' && !approvalHasHouseholdMatch && !approvalLinkableAccounts.length && <span className="mt-2 block text-sm font-normal leading-5 text-amber-800">No eligible resident account is available to link. Confirm the homeowner account is approved and has room for a second resident account.</span>}
+                {approvingUser.residencyType !== 'renter' && !approvalAddressMatchExists && <span className="mt-2 block text-sm font-normal leading-5 text-slate-600">No existing account matches this address. This applicant will become the first account; a second account can later be linked to it and share its dues.</span>}
+                {approvalAddressMatchExists && !approvalHasHouseholdMatch && <span className="mt-2 block text-sm font-normal leading-5 text-amber-800">An address match exists, but it has no eligible resident account to link to or has reached the two-account limit.</span>}
               </label>
               {approvalHomeownerId === '__create__' && <div className="grid gap-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 sm:grid-cols-2">
-                <div className="sm:col-span-2"><h3 className="text-sm font-bold text-slate-900">New shared address group</h3><p className="mt-1 text-xs leading-5 text-slate-600">The applicant’s verified email and registered address will be used for the first resident account at this home. A second account at this address can be assigned to this same group, so both use the same dues record.</p></div>
+                <div className="sm:col-span-2"><h3 className="text-sm font-bold text-slate-900">First resident account at this address</h3><p className="mt-1 text-xs leading-5 text-slate-600">The applicant’s verified email and registered address will establish this home’s dues record. A second resident account can later be linked to this first account.</p></div>
                 <label className="block text-sm font-semibold text-slate-800">Block & lot<input required maxLength={100} value={newHouseholdBlockLot} onChange={(event) => setNewHouseholdBlockLot(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
                 <label className="block text-sm font-semibold text-slate-800">Street<input required maxLength={120} value={newHouseholdStreet} onChange={(event) => setNewHouseholdStreet(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
                 <label className="block text-sm font-semibold text-slate-800 sm:col-span-2">Homeowner contact number <span className="font-normal text-slate-500">(optional)</span><input type="tel" maxLength={30} value={newHouseholdContactNumber} onChange={(event) => setNewHouseholdContactNumber(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none" /></label>
@@ -406,7 +450,7 @@ export const UserManagement = () => {
               {approvingUser.residencyType === 'renter' && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-900">Select the household whose homeowner name and email match the renter’s details. If it is not listed, add the homeowner’s master record under Homeowners’ Records first; the renter will then be linked during this approval.</p>}
               <div className="flex flex-col-reverse gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
                 <button type="button" onClick={() => setApprovingUser(null)} disabled={busyAction === `approve-${approvingUser.id}`} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Cancel</button>
-                <button type="submit" disabled={!canApproveResidentRegistration || busyAction === `approve-${approvingUser.id}`} className={`min-h-12 w-full rounded-xl px-5 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed sm:w-auto ${canApproveResidentRegistration ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'border border-slate-300 bg-slate-200 text-slate-600'}`}>{busyAction === `approve-${approvingUser.id}` ? 'Approving…' : approvalHomeownerId === '__create__' ? 'Create household & approve' : 'Approve & link household'}</button>
+                <button type="submit" disabled={!canApproveResidentRegistration || busyAction === `approve-${approvingUser.id}`} className={`min-h-12 w-full rounded-xl px-5 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed sm:w-auto ${canApproveResidentRegistration ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'border border-slate-300 bg-slate-200 text-slate-600'}`}>{busyAction === `approve-${approvingUser.id}` ? 'Approving…' : approvalHomeownerId === '__create__' ? 'Create first account & approve' : 'Approve & link accounts'}</button>
               </div>
             </form>
           </section>
@@ -421,11 +465,20 @@ export const UserManagement = () => {
             <form onSubmit={handleEditSubmit} className="space-y-6">
               <div className="grid gap-7 lg:grid-cols-[minmax(0,1.55fr)_minmax(17rem,0.8fr)]">
                 <div className="grid content-start gap-5 sm:grid-cols-2">
-                  <label className="block text-sm font-semibold text-slate-300">Role<select value={editData.role} onChange={(event) => { setEditData({ ...editData, role: event.target.value, homeownerId: event.target.value === 'resident' ? editData.homeownerId : '' }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="admin">NHAI Administrator</option><option value="security">Security Personnel</option><option value="resident">Resident Homeowner</option></select></label>
+                  <label className="block text-sm font-semibold text-slate-300">Role<select value={editData.role} onChange={(event) => { const role = event.target.value; setEditData({ ...editData, role, homeownerId: role === 'resident' ? editData.homeownerId : '', linkedResidentId: role === 'resident' ? editData.linkedResidentId : '' }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="admin">NHAI Administrator</option><option value="security">Security Personnel</option><option value="resident">Resident Homeowner</option></select></label>
                   <label className="block text-sm font-semibold text-slate-300">Full Name<input type="text" required value={editData.fullName} onChange={(event) => setEditData({ ...editData, fullName: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none" /></label>
                   <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Email Address<input type="email" required value={editData.email} onChange={(event) => setEditData({ ...editData, email: event.target.value })} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none" /></label>
-                  {editData.role === 'resident' && !(editingUser.status === 'pending' && editingUser.requestedAddress) && <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Shared address group <span className="font-normal text-slate-500">(optional)</span><select value={editData.homeownerId} onChange={(event) => { setEditData({ ...editData, homeownerId: event.target.value }); setRoleChangeConfirmed(false); }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="">No address group assigned</option>{homeowners.map((homeowner) => <option key={homeowner.id} value={homeowner.id}>{homeowner.ownerName} — {homeownerAddress(homeowner)} ({homeowner.linkedUserCount || 0}/2 accounts)</option>)}</select><span className="mt-1.5 block text-xs font-normal leading-5 text-slate-500">Choose the existing group for the resident’s registered address. Up to two resident accounts at the same home can share it, including the same dues record.</span></label>}
-                  {accessChanged && <label className="flex gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 sm:col-span-2"><input type="checkbox" checked={roleChangeConfirmed} onChange={(event) => setRoleChangeConfirmed(event.target.checked)} className="mt-1" /><span>I confirm this access change. {roleChanged && <>The role will change from <strong>{editingUser.role}</strong> to <strong>{editData.role}</strong>. </>}{homeownerChanged && <>The linked homeowner record will change. </>}Permissions and resident data access may change immediately.</span></label>}
+                  {editData.role === 'resident' && !(editingUser.status === 'pending' && editingUser.requestedAddress) && <label className="block text-sm font-semibold text-slate-300 sm:col-span-2">Link to another resident account <span className="font-normal text-slate-500">(optional)</span><select value={editData.linkedResidentId} onChange={(event) => {
+                    const value = event.target.value;
+                    const account = getLinkableResidentAccounts(editingUser.id, editData.homeownerId).find((item) => item.id === value);
+                    setEditData({
+                      ...editData,
+                      linkedResidentId: value,
+                      homeownerId: value === '__self__' ? (editingUser.homeownerId || '') : account?.homeownerId || '',
+                    });
+                    setRoleChangeConfirmed(false);
+                  }} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm text-slate-200 focus:border-blue-500 focus:outline-none"><option value="">No linked resident account</option>{editingUser.homeownerId && <option value="__self__">Keep this account’s existing dues record — {safeHomeowners.find((item) => item.id === editingUser.homeownerId) ? homeownerAddress(safeHomeowners.find((item) => item.id === editingUser.homeownerId)) : 'address unavailable'}</option>}{getLinkableResidentAccounts(editingUser.id, editData.homeownerId).map((account) => <option key={account.id} value={account.id}>{residentAccountLabel(account)}</option>)}</select><span className="mt-1.5 block text-xs font-normal leading-5 text-slate-500">Select the resident account to share dues with. The two accounts will use the same household dues record; a maximum of two resident accounts can share it.</span></label>}
+                  {accessChanged && <label className="flex gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 sm:col-span-2"><input type="checkbox" checked={roleChangeConfirmed} onChange={(event) => setRoleChangeConfirmed(event.target.checked)} className="mt-1" /><span>I confirm this access change. {roleChanged && <>The role will change from <strong>{editingUser.role}</strong> to <strong>{editData.role}</strong>. </>}{homeownerChanged && <>This resident will share the selected resident account’s dues record. </>}Permissions and resident data access may change immediately.</span></label>}
                 </div>
                 {editingUser.id !== currentUser?.id && !['rejected', 'archived'].includes(editingUser.status) && <div className="flex flex-col gap-3 lg:pl-3">
                   {!editingUser.forcePasswordChange && <ActionButton title="Require a new password at the next sign-in" disabled={busyAction === `reset-${editingUser.id}`} onClick={() => requestConfirmation({ key: `reset-${editingUser.id}`, title: `Require a password change for ${editingUser.fullName}?`, description: 'The user can continue only after setting a new private password at their next sign-in.', impact: 'This does not reveal or replace the current password.', confirmLabel: 'Require password change', tone: 'warning', operation: async () => { const result = await forceUserPasswordReset(editingUser.id); if (result?.success) setEditingUser(null); return result; } })} className="edit-account-action w-full justify-start bg-amber-700 hover:bg-amber-600"><KeyRound className="h-4 w-4" /> Require password change</ActionButton>}
