@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Plus, X, Car, CheckCircle, XCircle, MapPin, Info, Search } from 'lucide-react';
+import { Plus, X, Car, CheckCircle, XCircle, MapPin, Search } from 'lucide-react';
 import { ConfirmDialog, EmptyState, PageHeader } from '../components/ui/Primitives';
 
 const statusBadge = (status) => {
@@ -10,13 +10,11 @@ const statusBadge = (status) => {
 };
 
 export const VehicleManagement = () => {
-  const { currentUser, currentHomeowner, vehicles, homeowners, submitVehicle, reviewVehicle, requestHomeownerAddress } = useApp();
+  const { currentUser, currentHomeowner, vehicles, homeowners, submitVehicle, reviewVehicle } = useApp();
   const isAdmin = currentUser?.role === 'admin';
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ vehicleType: 'Sedan', makeModel: '', plateNumber: '', color: '' });
-  const [requestedAddress, setRequestedAddress] = useState(currentUser?.requestedAddress || '');
-  const [addressSubmitted, setAddressSubmitted] = useState(false);
   const [confirmation, setConfirmation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [vehicleSearch, setVehicleSearch] = useState('');
@@ -48,12 +46,6 @@ export const VehicleManagement = () => {
     }
   };
 
-  const handleAddressSubmit = async (event) => {
-    event.preventDefault();
-    const result = await requestHomeownerAddress(requestedAddress.trim());
-    if (result.success) setAddressSubmitted(true);
-  };
-
   const vehicleTypes = ['Sedan', 'SUV', 'Pickup Truck', 'Van', 'Motorcycle', 'Other'];
 
   const confirmReview = async () => {
@@ -69,7 +61,7 @@ export const VehicleManagement = () => {
       <PageHeader
         eyebrow="Community records"
         title={isAdmin ? 'Vehicle Records' : 'My Vehicles'}
-        description={isAdmin ? 'Review submitted vehicle information and approve it for master-record inclusion.' : currentHomeowner ? 'Submit vehicle information for NHAI approval.' : 'Add your household address for NHAI review before registering a vehicle.'}
+        description={isAdmin ? 'Review submitted vehicle information and approve it for master-record inclusion.' : currentHomeowner ? 'Submit vehicle information for NHAI approval.' : 'Your account needs an NHAI household link before you can register a vehicle.'}
         actions={!isAdmin && currentHomeowner && (
           <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
             <Plus className="w-4 h-4" /> Add Vehicle
@@ -95,32 +87,15 @@ export const VehicleManagement = () => {
           <div className="flex items-start gap-3">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-blue-700"><MapPin className="h-6 w-6" /></span>
             <div className="min-w-0 flex-1">
-              <h3 id="household-address-heading" className="text-xl font-extrabold text-slate-900">Confirm your household address</h3>
-              <p className="mt-1 text-base leading-7 text-slate-700">NHAI must link your account to a verified household before you can register a vehicle.</p>
+              <h3 id="household-address-heading" className="text-xl font-extrabold text-slate-900">Household link needed</h3>
+              <p className="mt-1 text-base leading-7 text-slate-700">You don’t need to submit your address again. NHAI must link your account to its household record before you can register a vehicle. Contact the NHAI office if your registration was already approved.</p>
             </div>
           </div>
           </div>
           <div className="p-5 sm:p-7">
-              {currentUser?.requestedAddress && <p className="mb-4 rounded-xl bg-blue-50 px-4 py-3 text-base text-blue-900">Address on file: <span className="font-bold">{currentUser.requestedAddress}</span></p>}
-              <form onSubmit={handleAddressSubmit} className="flex flex-col gap-4 sm:flex-row sm:items-end">
-                <label className="min-w-0 flex-1">
-                  <span className="mb-2 block text-base font-bold text-slate-800">Block, lot, and street</span>
-                  <input
-                    type="text"
-                    required
-                    maxLength={190}
-                    autoComplete="street-address"
-                    placeholder="Example: Block 5, Lot 12, Rose Street"
-                    value={requestedAddress}
-                    onChange={(event) => setRequestedAddress(event.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-200"
-                  />
-                </label>
-                <button type="submit" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-300">
-                  {addressSubmitted || currentUser?.requestedAddress ? 'Update address' : 'Send address for review'}
-                </button>
-              </form>
-              {(addressSubmitted || currentUser?.requestedAddress) && <p className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-base leading-7 text-emerald-900" role="status"><Info className="mt-1 h-5 w-5 shrink-0" />Address received. NHAI will verify and link it to your household record before vehicle registration is enabled.</p>}
+            {currentUser?.requestedAddress
+              ? <p className="rounded-xl bg-blue-50 px-4 py-3 text-base leading-7 text-blue-900">Address on file: <span className="font-bold">{currentUser.requestedAddress}</span></p>
+              : <p className="rounded-xl bg-amber-50 px-4 py-3 text-base leading-7 text-amber-900">No registration address is attached to this account. NHAI can link the account to the correct household from Account Administration.</p>}
           </div>
         </section>
       )}
