@@ -157,6 +157,7 @@ $registration = $anonymous->postJson('/backend/api/auth.php', [
     'action' => 'register',
     'email' => 'newresident@example.test',
     'fullName' => 'New CI Resident',
+    'residencyType' => 'homeowner',
     'password' => 'NewResidentReliability123!',
     'verificationToken' => 'ci-registration-action-token',
     'requestedAddress' => 'Block A Lot 1, Reliability Street',
