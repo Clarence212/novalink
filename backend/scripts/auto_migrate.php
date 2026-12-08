@@ -149,6 +149,10 @@ try {
         if ((int) $migration->fetchColumn() !== 1) {
             $errors[] = 'missing schema migration 018_resident_registration_households';
         }
+        $migration->execute(['019_unlinked_vehicle_registration']);
+        if ((int) $migration->fetchColumn() !== 1) {
+            $errors[] = 'missing schema migration 019_unlinked_vehicle_registration';
+        }
     }
 
     if ($errors !== []) {

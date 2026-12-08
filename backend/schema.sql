@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS homeowner_supporting_files (
 
 CREATE TABLE IF NOT EXISTS vehicles (
   vehicle_id CHAR(36) PRIMARY KEY,
-  homeowner_id CHAR(36) NOT NULL,
+  homeowner_id CHAR(36) NULL,
   submitted_by_user_id CHAR(36) NULL,
   reviewed_by_user_id CHAR(36) NULL,
   vehicle_type VARCHAR(50) NOT NULL,

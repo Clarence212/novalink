@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Plus, X, Car, CheckCircle, XCircle, MapPin, Search } from 'lucide-react';
+import { Plus, X, Car, CheckCircle, XCircle, Search } from 'lucide-react';
 import { ConfirmDialog, EmptyState, PageHeader } from '../components/ui/Primitives';
 
 const statusBadge = (status) => {
@@ -21,7 +21,8 @@ export const VehicleManagement = () => {
 
   const myVehicles = isAdmin
     ? vehicles
-    : vehicles.filter(v => v.homeownerId === currentHomeowner?.id);
+    : vehicles.filter(v => v.submittedBy === currentUser?.id
+      || (!v.submittedBy && v.homeownerId === currentHomeowner?.id));
   const normalizedVehicleSearch = vehicleSearch.trim().toLocaleLowerCase();
   const displayedVehicles = !normalizedVehicleSearch
     ? myVehicles
@@ -29,6 +30,7 @@ export const VehicleManagement = () => {
       const homeowner = homeowners.find((record) => record.id === vehicle.homeownerId);
       const searchableDetails = [
         vehicle.vehicleType, vehicle.makeModel, vehicle.plateNumber, vehicle.color,
+        vehicle.residentName, vehicle.residentEmail, vehicle.registeredAddress,
         homeowner?.ownerName, homeowner?.email, homeowner?.blockLot, homeowner?.street,
         homeowner?.contactNumber, homeowner?.phone,
       ].filter(Boolean).join(' ').toLocaleLowerCase();
@@ -61,8 +63,8 @@ export const VehicleManagement = () => {
       <PageHeader
         eyebrow="Community records"
         title={isAdmin ? 'Vehicle Records' : 'My Vehicles'}
-        description={isAdmin ? 'Review submitted vehicle information and approve it for master-record inclusion.' : currentHomeowner ? 'Submit vehicle information for NHAI approval.' : 'Your account needs an NHAI household link before you can register a vehicle.'}
-        actions={!isAdmin && currentHomeowner && (
+        description={isAdmin ? 'Review submitted vehicle information and approve it for master-record inclusion.' : 'Submit your vehicle information for NHAI approval.'}
+        actions={!isAdmin && (
           <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
             <Plus className="w-4 h-4" /> Add Vehicle
           </button>
@@ -80,25 +82,6 @@ export const VehicleManagement = () => {
         <div className="flex items-start gap-4"><span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white text-blue-700 shadow-sm"><Car className="h-7 w-7" /></span><div><h2 className="text-xl font-extrabold text-slate-900">Your household vehicles</h2><p className="mt-1 max-w-2xl text-base leading-7 text-slate-700">Review each vehicle’s registration status. Approved vehicles can request a sticker renewal.</p></div></div>
         <div className="grid grid-cols-3 gap-2 sm:min-w-[320px] sm:gap-3"><div className="rounded-2xl border border-white/80 bg-white/85 p-3 sm:p-4"><p className="text-sm font-semibold text-slate-600">Vehicles</p><p className="mt-1 text-2xl font-extrabold text-slate-900">{myVehicles.length}</p></div><div className="rounded-2xl border border-white/80 bg-white/85 p-3 sm:p-4"><p className="text-sm font-semibold text-slate-600">Approved</p><p className="mt-1 text-2xl font-extrabold text-emerald-800">{approvedCount}</p></div><div className="rounded-2xl border border-white/80 bg-white/85 p-3 sm:p-4"><p className="text-sm font-semibold text-slate-600">In review</p><p className="mt-1 text-2xl font-extrabold text-amber-800">{pendingCount}</p></div></div>
       </section>}
-
-      {!isAdmin && !currentHomeowner && (
-        <section className="resident-feature-panel overflow-hidden" aria-labelledby="household-address-heading">
-          <div className="border-b border-blue-100 bg-gradient-to-r from-blue-50 to-white px-5 py-5 sm:px-7">
-          <div className="flex items-start gap-3">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-100 text-blue-700"><MapPin className="h-6 w-6" /></span>
-            <div className="min-w-0 flex-1">
-              <h3 id="household-address-heading" className="text-xl font-extrabold text-slate-900">Household link needed</h3>
-              <p className="mt-1 text-base leading-7 text-slate-700">You don’t need to submit your address again. NHAI must link your account to its household record before you can register a vehicle. Contact the NHAI office if your registration was already approved.</p>
-            </div>
-          </div>
-          </div>
-          <div className="p-5 sm:p-7">
-            {currentUser?.requestedAddress
-              ? <p className="rounded-xl bg-blue-50 px-4 py-3 text-base leading-7 text-blue-900">Address on file: <span className="font-bold">{currentUser.requestedAddress}</span></p>
-              : <p className="rounded-xl bg-amber-50 px-4 py-3 text-base leading-7 text-amber-900">No registration address is attached to this account. NHAI can link the account to the correct household from Account Administration.</p>}
-          </div>
-        </section>
-      )}
 
       {}
       {!isAdmin && showForm && (
@@ -141,12 +124,12 @@ export const VehicleManagement = () => {
       {}
       {!isAdmin ? <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="ui-eyebrow">Vehicle registry</p><h2 className="mt-1 text-2xl font-extrabold text-slate-900">Registered vehicles</h2></div><span className="rounded-full border border-blue-100 bg-white px-4 py-2 text-base font-bold text-blue-800">{displayedVehicles.length} {displayedVehicles.length === 1 ? 'vehicle' : 'vehicles'}</span></div>
-        {displayedVehicles.length === 0 ? <div className="resident-feature-panel"><EmptyState icon={Car} title={myVehicles.length === 0 ? 'No vehicles on record' : 'No matching vehicles'} description={myVehicles.length === 0 ? 'Add your first vehicle. The HOA will review it before sticker renewal is available.' : 'Try a different name, plate, make, model, or address.'} action={myVehicles.length === 0 && currentHomeowner && <button type="button" onClick={() => setShowForm(true)} className="rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white">Add vehicle</button>} /></div> : <div className="grid gap-4 xl:grid-cols-2">{displayedVehicles.map((vehicle) => <article key={vehicle.id} className="resident-feature-panel overflow-hidden p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-4"><span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Car className="h-7 w-7" /></span><div><h3 className="text-xl font-extrabold text-slate-950">{vehicle.makeModel || vehicle.vehicleType || 'Vehicle'}</h3><p className="mt-1 text-base text-slate-600">{vehicle.vehicleType}</p></div></div>{statusBadge(vehicle.approvalStatus)}</div><div className="mt-5 grid gap-3 pt-1 sm:grid-cols-3"><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Plate number</p><p className="mt-1 font-mono text-lg font-extrabold tracking-wide text-slate-900">{vehicle.plateNumber}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Color</p><p className="mt-1 text-lg font-semibold text-slate-900">{vehicle.color || '—'}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Sticker</p><p className="mt-1 text-base font-semibold text-slate-700">{vehicle.approvalStatus === 'approved' ? 'Eligible for renewal' : vehicle.approvalStatus === 'rejected' ? 'Update registration' : 'Available after approval'}</p></div></div></article>)}</div>}
+        {displayedVehicles.length === 0 ? <div className="resident-feature-panel"><EmptyState icon={Car} title={myVehicles.length === 0 ? 'No vehicles on record' : 'No matching vehicles'} description={myVehicles.length === 0 ? 'Add your first vehicle. The HOA will review it before sticker renewal is available.' : 'Try a different name, plate, make, model, or address.'} action={myVehicles.length === 0 && <button type="button" onClick={() => setShowForm(true)} className="rounded-xl bg-blue-700 px-5 py-3 text-base font-bold text-white">Add vehicle</button>} /></div> : <div className="grid gap-4 xl:grid-cols-2">{displayedVehicles.map((vehicle) => <article key={vehicle.id} className="resident-feature-panel overflow-hidden p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-4"><span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Car className="h-7 w-7" /></span><div><h3 className="text-xl font-extrabold text-slate-950">{vehicle.makeModel || vehicle.vehicleType || 'Vehicle'}</h3><p className="mt-1 text-base text-slate-600">{vehicle.vehicleType}</p></div></div>{statusBadge(vehicle.approvalStatus)}</div><div className="mt-5 grid gap-3 pt-1 sm:grid-cols-3"><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Plate number</p><p className="mt-1 font-mono text-lg font-extrabold tracking-wide text-slate-900">{vehicle.plateNumber}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Color</p><p className="mt-1 text-lg font-semibold text-slate-900">{vehicle.color || '—'}</p></div><div><p className="text-sm font-bold uppercase tracking-wide text-slate-500">Sticker</p><p className="mt-1 text-base font-semibold text-slate-700">{vehicle.approvalStatus === 'approved' ? (vehicle.homeownerId ? 'Eligible for renewal' : 'Available after account linking') : vehicle.approvalStatus === 'rejected' ? 'Update registration' : 'Available after approval'}</p></div></div></article>)}</div>}
       </section> : <div className="resident-feature-panel overflow-hidden">
         <table data-responsive-table="true" className="w-full min-w-[850px] text-xs">
           <thead>
             <tr className="text-left text-[10px] text-slate-500 uppercase tracking-wider border-b border-slate-700">
-              {isAdmin && <th className="px-5 py-3">Homeowner</th>}
+              {isAdmin && <th className="px-5 py-3">Resident / address</th>}
               <th className="px-5 py-3">Type</th>
               <th className="px-5 py-3">Make / Model</th>
               <th className="px-5 py-3">Plate Number</th>
@@ -160,7 +143,7 @@ export const VehicleManagement = () => {
               const homeowner = isAdmin ? homeowners.find(h => h.id === v.homeownerId) : null;
               return (
                 <tr key={v.id} className="hover:bg-slate-700/30 transition">
-                  {isAdmin && <td data-label="Homeowner" className="px-5 py-3 text-slate-300 font-medium">{homeowner?.ownerName}</td>}
+                  {isAdmin && <td data-label="Homeowner" className="px-5 py-3 text-slate-300 font-medium"><span>{v.residentName || homeowner?.ownerName || 'Resident'}</span><span className="mt-1 block text-xs font-normal text-slate-400">{v.registeredAddress || (homeowner ? `${homeowner.blockLot}, ${homeowner.street}` : 'Address not on file')}</span></td>}
                   <td data-label="Type" className="px-5 py-3 text-slate-400">{v.vehicleType}</td>
                   <td data-label="Make / model" className="px-5 py-3 text-slate-300 font-medium">{v.makeModel}</td>
                   <td data-label="Plate number" className="px-5 py-3 text-slate-200 font-mono">{v.plateNumber}</td>

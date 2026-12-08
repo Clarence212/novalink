@@ -272,24 +272,30 @@ function fetch_homeowners(PDO $pdo, ?string $homeownerId = null): array
 function fetch_vehicles(PDO $pdo, ?string $homeownerId = null, ?string $residentUserId = null, bool $includeUnattributed = false): array
 {
     $sql =
-        "SELECT vehicle_id AS id, homeowner_id AS homeownerId, submitted_by_user_id AS submittedBy,
-                reviewed_by_user_id AS reviewedBy, vehicle_type AS vehicleType, make_model AS makeModel,
-                plate_number AS plateNumber, color, approval_status AS approvalStatus,
-                created_at AS createdAt, reviewed_at AS reviewedAt
-         FROM vehicles";
+        "SELECT v.vehicle_id AS id, v.homeowner_id AS homeownerId, v.submitted_by_user_id AS submittedBy,
+                COALESCE(u.full_name, h.owner_name) AS residentName,
+                u.email AS residentEmail,
+                COALESCE(u.requested_address, NULLIF(CONCAT_WS(', ', h.block_lot, h.street), '')) AS registeredAddress,
+                v.reviewed_by_user_id AS reviewedBy, v.vehicle_type AS vehicleType, v.make_model AS makeModel,
+                v.plate_number AS plateNumber, v.color, v.approval_status AS approvalStatus,
+                v.created_at AS createdAt, v.reviewed_at AS reviewedAt
+         FROM vehicles v
+         LEFT JOIN users u ON u.user_id = v.submitted_by_user_id
+         LEFT JOIN homeowners h ON h.homeowner_id = v.homeowner_id";
     $params = [];
-    if ($homeownerId !== null) {
-        $sql .= ' WHERE homeowner_id = ?';
+    if ($residentUserId !== null) {
+        $sql .= ' WHERE (v.submitted_by_user_id = ?';
+        $params[] = $residentUserId;
+        if ($includeUnattributed && $homeownerId !== null) {
+            $sql .= ' OR (v.homeowner_id = ? AND v.submitted_by_user_id IS NULL)';
+            $params[] = $homeownerId;
+        }
+        $sql .= ')';
+    } elseif ($homeownerId !== null) {
+        $sql .= ' WHERE v.homeowner_id = ?';
         $params[] = $homeownerId;
     }
-    if ($residentUserId !== null) {
-        $sql .= $homeownerId !== null ? ' AND' : ' WHERE';
-        $sql .= $includeUnattributed
-            ? ' (submitted_by_user_id = ? OR submitted_by_user_id IS NULL)'
-            : ' submitted_by_user_id = ?';
-        $params[] = $residentUserId;
-    }
-    $sql .= ' ORDER BY created_at DESC';
+    $sql .= ' ORDER BY v.created_at DESC';
     $statement = $pdo->prepare($sql);
     $statement->execute($params);
     return $statement->fetchAll();

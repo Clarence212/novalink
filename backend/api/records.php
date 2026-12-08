@@ -2388,7 +2388,14 @@ try {
     if ($resource === 'vehicles') {
         if ($action === 'create') {
             $actor = require_auth($pdo, ['resident']);
-            $homeowner = homeowner_for_user($pdo, $actor['id']);
+            $homeowner = fetch_row(
+                $pdo,
+                "SELECT hul.homeowner_id AS id
+                 FROM homeowner_user_links hul
+                 JOIN homeowners h ON h.homeowner_id = hul.homeowner_id AND h.record_status = 'active'
+                 WHERE hul.user_id = ? LIMIT 1",
+                [$actor['id']]
+            );
             $type = required_string($input, 'vehicleType', 50, 'Vehicle type');
             $makeModel = required_string($input, 'makeModel', 120, 'Make and model');
             $plate = strtoupper(required_string($input, 'plateNumber', 30, 'Plate number'));
@@ -2399,8 +2406,11 @@ try {
                  (vehicle_id, homeowner_id, submitted_by_user_id, vehicle_type, make_model, plate_number, color)
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
             );
-            $insert->execute([$id, $homeowner['id'], $actor['id'], $type, $makeModel, $plate, $color]);
-            audit_log($pdo, $actor['id'], 'vehicle.create', 'vehicle', $id, null, ['plateNumber' => $plate]);
+            $insert->execute([$id, $homeowner['id'] ?? null, $actor['id'], $type, $makeModel, $plate, $color]);
+            audit_log($pdo, $actor['id'], 'vehicle.create', 'vehicle', $id, null, [
+                'plateNumber' => $plate,
+                'registeredAddress' => $actor['requestedAddress'] ?? null,
+            ]);
             json_response(['success' => true, 'id' => $id], 201);
         }
         if ($action === 'review') {
@@ -2409,7 +2419,12 @@ try {
             $status = require_choice($input, 'status', ['approved', 'rejected']);
             $vehicle = fetch_row(
                 $pdo,
-                'SELECT v.*, h.owner_name, h.email FROM vehicles v JOIN homeowners h ON h.homeowner_id = v.homeowner_id WHERE v.vehicle_id = ?',
+                'SELECT v.*, h.owner_name, h.email AS homeowner_email,
+                        u.full_name AS resident_name, u.email AS resident_email
+                 FROM vehicles v
+                 LEFT JOIN homeowners h ON h.homeowner_id = v.homeowner_id
+                 LEFT JOIN users u ON u.user_id = v.submitted_by_user_id
+                 WHERE v.vehicle_id = ?',
                 [$id]
             );
             if (!$vehicle) {
@@ -2421,7 +2436,8 @@ try {
             $update->execute([$status, $actor['id'], $id]);
             audit_log($pdo, $actor['id'], 'vehicle.review', 'vehicle', $id, ['status' => $vehicle['approval_status']], ['status' => $status]);
             $mailSent = safe_notification(
-                $pdo, $vehicle['email'], $vehicle['owner_name'], 'NovaLink vehicle review update',
+                $pdo, $vehicle['resident_email'] ?: $vehicle['homeowner_email'],
+                $vehicle['resident_name'] ?: $vehicle['owner_name'], 'NovaLink vehicle review update',
                 "Vehicle {$vehicle['make_model']} ({$vehicle['plate_number']}) was {$status}.", 'vehicle_update'
             );
             json_response(['success' => true, 'emailDelivered' => $mailSent]);
