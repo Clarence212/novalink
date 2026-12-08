@@ -138,4 +138,17 @@ jobs:
           REMOTE
 
       - name: Verify production health
-        run: curl --fail --silent --show-error --retry 5 --retry-delay 3 https://novalinkhub.tech/backend/api/health.php
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 "$ORACLE_USER@$ORACLE_HOST" bash -s <<'REMOTE'
+          set -euo pipefail
+          health_json="$(curl --fail --silent --show-error --retry 3 --retry-delay 2 \
+            -H 'Host: novalinkhub.tech' \
+            http://127.0.0.1/backend/api/health.php)"
+          printf '%s\n' "$health_json"
+          grep -q '"status":"ok"' <<<"$health_json"
+          grep -q '"database":"ok"' <<<"$health_json"
+          REMOTE
